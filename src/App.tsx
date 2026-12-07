@@ -32,6 +32,7 @@ import { changeQuantity } from './utils/quantity';
 import {
   displayNameOf,
   getActiveSimpleUser,
+  hydrateStoredUser,
   logoutSimpleUser,
   SimpleUser,
 } from './lib/simpleAuth';
@@ -111,6 +112,9 @@ export default function App() {
     if (stored) {
       setCurrentUser(stored);
       setCurrentUserId(stored.uid);
+      hydrateStoredUser(stored).then((fixed) => {
+        if (fixed.displayName !== stored.displayName) setCurrentUser(fixed);
+      });
     } else {
       setCurrentUserId(getCurrentUserId());
     }

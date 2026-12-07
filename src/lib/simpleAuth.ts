@@ -280,3 +280,23 @@ export function displayNameOf(user: SimpleUser | null): string {
   if (!user) return '게스트';
   return (user.displayName || user.id || '회원').trim();
 }
+
+/**
+ * 예전 버전에서 저장된 세션은 id가 '__' 처럼 정규화된 값이고 표시 이름도 옛 닉네임이다.
+ * 이럴 때 계정 문서의 닉네임(=마지막으로 입력한 아이디)을 읽어 표시 이름을 맞춘다.
+ */
+export async function hydrateStoredUser(user: SimpleUser): Promise<SimpleUser> {
+  if (!/^_+$/.test(user.id || '')) return user;
+  try {
+    const snap = await getDoc(doc(db, 'users', user.id));
+    if (!snap.exists()) return user;
+    const nickname = String((snap.data() as any)?.nickname || '').trim();
+    if (!nickname || nickname === user.displayName) return user;
+    const fixed: SimpleUser = { ...user, displayName: nickname, nickname };
+    saveActiveUser(fixed);
+    return fixed;
+  } catch (e) {
+    console.warn('Stored user name refresh skipped:', e);
+    return user;
+  }
+}

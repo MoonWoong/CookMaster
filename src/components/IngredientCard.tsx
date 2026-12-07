@@ -63,8 +63,7 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
       <div className="mt-2.5 min-w-0">
         <p className="truncate text-[14px] font-extrabold leading-tight text-[#2B2622]">{item.name}</p>
         <p className="mt-0.5 truncate text-[11.5px] font-medium text-[#8B8176]">
-          {item.quantity || '1개'}
-          {item.itemType === 'side_dish' ? ' · 반찬' : ''}
+          {item.itemType === 'side_dish' ? '반찬' : '식재료'}
         </p>
       </div>
 
@@ -86,7 +85,9 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
-          <span className="px-1 text-[11px] font-black text-[#2B2622]">수량</span>
+          <span className="min-w-0 flex-1 truncate px-0.5 text-center text-[10.5px] font-black text-[#2B2622]">
+            {item.quantity || '1개'}
+          </span>
           <button
             type="button"
             onClick={() => onAdjust(item, 1)}
