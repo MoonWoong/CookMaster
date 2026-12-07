@@ -69,6 +69,30 @@ export interface DishRecipe {
   source?: 'gemini' | 'smart-chef';
 }
 
+/** 밀키트·완제품 + 곁들임 사이드 한상 조합 */
+export interface MealKitPairing {
+  kitName: string;
+  kitKind: string;
+  kitLabel: string;
+  title: string;
+  intro?: string;
+  sideName: string;
+  sideTimeMinutes?: number;
+  kitTimeMinutes?: number;
+  usedFromFridge: string[];
+  substitutions: DishSubstitution[];
+  missingIngredientsToBuy: string[];
+  ingredients: string[];
+  steps: string[];
+  estimatedTimeMinutes?: number;
+  difficulty?: '쉬움' | '보통' | '숙련';
+  chefTip?: string;
+  matchRate?: number;
+  usedExpiringIngredients?: string[];
+  optionCount?: number;
+  source?: 'gemini' | 'smart-chef';
+}
+
 export interface ShoppingListItem {
   id: string;
   userId?: string;
@@ -83,7 +107,7 @@ export interface FavoriteRecipe {
   id: string;
   userId: string;
   title: string;
-  recipeType: 'urgent' | 'alternative' | 'expansion' | 'dish' | 'custom';
+  recipeType: 'urgent' | 'alternative' | 'expansion' | 'dish' | 'mealKit' | 'custom';
   ingredients: string[];
   steps: string[];
   usedExpiringIngredients?: string[];
@@ -102,6 +126,7 @@ export interface FridgeAssistantData {
     alternativeRecipe: AlternativeRecipe;
     expansionRecipes: ExpansionRecipe[];
     dishRecipe?: DishRecipe | null;
+    mealKitPair?: MealKitPairing | null;
   };
   shoppingList: ShoppingListItem[];
 }

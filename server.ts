@@ -9,6 +9,7 @@ import {
   formatDateLocal,
 } from './src/utils/shelfLife';
 import { buildDishRecipe, sanitizeDishRecipe } from './src/utils/dishRecipes';
+import { buildMealKitPairing } from './src/utils/mealKitPairing';
 
 dotenv.config();
 
@@ -532,6 +533,18 @@ function generateSmartChefFallback(
   };
 }
 
+// 밀키트·완제품이 있으면 '곁들임 사이드 한상' 조합을 붙인다 (폴백·Gemini 공통)
+function attachMealKitPairing(
+  data: any,
+  inventory: FallbackIngredient[] | null | undefined,
+  offset: number = 0
+) {
+  if (!data || !data.recipes) return data;
+  const pair = buildMealKitPairing((inventory || []) as any[], offset);
+  if (pair) data.recipes.mealKitPair = pair;
+  return data;
+}
+
 // Helper to parse image input safely avoiding Gemini 400 base64 errors on SVGs
 // '먹고 싶은 음식' 맞춤 레시피를 응답에 붙인다 (폴백·Gemini 공통)
 function attachDesiredDish(
@@ -625,7 +638,7 @@ function parseImagePayload(imageBase64?: string, mimeType?: string): {
 // API: Analyze Fridge (Text or Image)
 app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
   try {
-    const { text, imageBase64, mimeType, mainIngredients, currentIngredients, mode, desiredDish } =
+    const { text, imageBase64, mimeType, mainIngredients, currentIngredients, mode, desiredDish, pairingOffset } =
       req.body;
     const isExtractMode = mode === 'extract';
     const wantedDish =
@@ -673,7 +686,8 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
 1. 위 보유 식재료 목록에 존재하지 않는 재료(예: 콩나물이 없는데 콩나물 요리를 추천하거나, 콩나물을 usedExpiringIngredients에 넣는 행위)를 절대로 '유통기한 임박 레시피(urgentRecipe)'의 구출 재료(usedExpiringIngredients)나 주재료로 날조하지 마세요!
 2. '유통기한 임박 레시피(urgentRecipe)'는 반드시 사용자의 실제 재고 중 유통기한이 가장 임박하거나 지난 재료(또는 사용자가 지정한 메인 재료)만을 최우선 구출 재료(usedExpiringIngredients)로 지정해야 합니다.
 3. 기본 양념(소금, 간장, 참기름, 식용유, 설탕, 고춧가루, 다진 마늘 등)을 제외한 모든 새로운 재료는 오직 '확장 레시피(expansionRecipes)'의 '추가 구매 필요 재료(missingIngredientsToBuy)'나 '쇼핑 리스트(shoppingList)'에만 위치해야 합니다.
-4. 사용자의 실제 재고(${inventoryList.map((i) => i.name).join(', ')})만을 바탕으로 최고의 레시피를 제안하세요.`;
+4. 사용자의 실제 재고(${inventoryList.map((i) => i.name).join(', ')})만을 바탕으로 최고의 레시피를 제안하세요.
+5. 보유 목록에 샌드위치·칼국수·파스타·만두·피자·돈까스·볶음밥·떡볶이·찌개 같은 '완제품/밀키트'가 있으면 일반 요리 주재료로 볶거나 끓이지 말고, 포장대로 데워 먹는 품목으로만 다루세요. 이 품목의 곁들임 사이드 조합은 별도 카드로 표시됩니다.`;
     }
 
     const ai = getAIClient();
@@ -687,6 +701,7 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
         isExtractMode ? 'extract' : 'recommend'
       );
       attachDesiredDish(fallback, wantedDish, inventoryList);
+      attachMealKitPairing(fallback, inventoryList, Number(pairingOffset) || 0);
       return res.json({ success: true, data: fallback });
     }
 
@@ -754,6 +769,7 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
       );
     }
     attachDesiredDish(parsed, wantedDish, inventoryList);
+    if (!isExtractMode) attachMealKitPairing(parsed, inventoryList, Number(pairingOffset) || 0);
 
     return res.json({ success: true, data: parsed });
   } catch (err: any) {
@@ -767,6 +783,11 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
       req.body?.mode === 'extract' ? 'extract' : 'recommend'
     );
     attachDesiredDish(fallback, req.body?.desiredDish, req.body?.currentIngredients);
+    attachMealKitPairing(
+      fallback,
+      req.body?.currentIngredients,
+      Number(req.body?.pairingOffset) || 0
+    );
     return res.json({
       success: true,
       data: fallback,

@@ -83,6 +83,8 @@ export default function App() {
   const [generating, setGenerating] = useState(false);
   /** 사용자가 입력해 지금 화면에 띄워 둔 '먹고 싶은 음식' */
   const [desiredDish, setDesiredDish] = useState('');
+  /** 추천을 돌릴 때마다 1씩 늘려 밀키트·곁들임 조합을 돌려 보여 준다 */
+  const pairingTurnRef = React.useRef(0);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [addPrefill, setAddPrefill] = useState<string>('');
@@ -289,6 +291,8 @@ export default function App() {
     setTab('recipes');
     setDesiredDish(wantedDish);
     setGenerating(true);
+    pairingTurnRef.current += 1;
+    const pairingOffset = pairingTurnRef.current;
     const ingredientText = ingredients
       .map((i) => `${i.name} (${i.quantity || '1개'}, 유통기한: ${i.expiryDate})`)
       .join(', ');
@@ -300,6 +304,7 @@ export default function App() {
         body: JSON.stringify({
           text: ingredientText,
           desiredDish: wantedDish || undefined,
+          pairingOffset,
           currentIngredients: ingredients.map((i) => ({
             name: i.name,
             quantity: i.quantity,
@@ -321,7 +326,7 @@ export default function App() {
       }
     } catch (err) {
       console.warn('AI recipe fallback:', err);
-      setRecipes(buildLocalRecipes(ingredients, wantedDish));
+      setRecipes(buildLocalRecipes(ingredients, wantedDish, pairingOffset));
       showToast('AI 연결이 원활하지 않아 기본 레시피로 보여드려요');
     } finally {
       setGenerating(false);

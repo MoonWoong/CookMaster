@@ -394,6 +394,48 @@ export function normalizeFridgeResponse(
     };
   }
 
+  // 밀키트·완제품 + 곁들임 사이드 한상 조합 (있을 때만)
+  let mealKitPair: FridgeAssistantData['recipes']['mealKitPair'] = null;
+  const rawPair = raw?.recipes?.mealKitPair;
+  if (rawPair && Array.isArray(rawPair.steps) && rawPair.steps.length > 0) {
+    const toStringArray = (value: any): string[] =>
+      Array.isArray(value) ? value.map((v: any) => String(v).trim()).filter(Boolean) : [];
+    mealKitPair = {
+      kitName: String(rawPair.kitName || '').trim(),
+      kitKind: String(rawPair.kitKind || '밀키트').trim(),
+      kitLabel: String(rawPair.kitLabel || '완제품').trim(),
+      title: String(rawPair.title || rawPair.kitName || '밀키트 한상').trim(),
+      intro: rawPair.intro ? String(rawPair.intro) : undefined,
+      sideName: String(rawPair.sideName || '').trim(),
+      sideTimeMinutes: Number(rawPair.sideTimeMinutes) > 0 ? Number(rawPair.sideTimeMinutes) : 5,
+      kitTimeMinutes: Number(rawPair.kitTimeMinutes) > 0 ? Number(rawPair.kitTimeMinutes) : 8,
+      usedFromFridge: toStringArray(rawPair.usedFromFridge),
+      substitutions: (Array.isArray(rawPair.substitutions) ? rawPair.substitutions : [])
+        .map((sub: any) => ({
+          required: String(sub?.required || '').trim(),
+          use: String(sub?.use || '').trim(),
+          note: sub?.note ? String(sub.note) : undefined,
+        }))
+        .filter((sub: any) => sub.required && sub.use),
+      missingIngredientsToBuy: toStringArray(rawPair.missingIngredientsToBuy),
+      ingredients: toStringArray(rawPair.ingredients),
+      steps: toStringArray(rawPair.steps),
+      estimatedTimeMinutes: Number(rawPair.estimatedTimeMinutes) > 0
+        ? Number(rawPair.estimatedTimeMinutes)
+        : 12,
+      difficulty: ['쉬움', '보통', '숙련'].includes(String(rawPair.difficulty))
+        ? (String(rawPair.difficulty) as '쉬움' | '보통' | '숙련')
+        : '쉬움',
+      chefTip: rawPair.chefTip ? String(rawPair.chefTip) : undefined,
+      matchRate: Number.isFinite(Number(rawPair.matchRate))
+        ? Math.max(0, Math.min(100, Math.round(Number(rawPair.matchRate))))
+        : undefined,
+      usedExpiringIngredients: toStringArray(rawPair.usedExpiringIngredients),
+      optionCount: Number(rawPair.optionCount) > 0 ? Number(rawPair.optionCount) : undefined,
+      source: rawPair.source === 'gemini' ? 'gemini' : 'smart-chef',
+    };
+  }
+
   const rawShopping = Array.isArray(raw?.shoppingList) ? raw.shoppingList : [];
   const shoppingList: ShoppingListItem[] = rawShopping.map((shop: any, index: number) => {
     const item = String(shop?.item || `식재료 ${index + 1}`).trim();
@@ -413,6 +455,7 @@ export function normalizeFridgeResponse(
       alternativeRecipe,
       expansionRecipes,
       dishRecipe,
+      mealKitPair,
     },
     shoppingList,
   };

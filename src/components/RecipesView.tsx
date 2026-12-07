@@ -22,10 +22,13 @@ import {
   DishRecipe,
   ExpansionRecipe,
   FavoriteRecipe,
+  MealKitPairing,
   ParsedIngredient,
   UrgentRecipe,
 } from '../types/fridge';
 import { cleanIngredientName } from '../utils/quantity';
+import { buildMealKitPairing } from '../utils/mealKitPairing';
+import { MealKitPairCard } from './MealKitPairCard';
 import { Sheet, ConfirmDialog } from './Sheet';
 
 export interface RecipesBundle {
@@ -33,6 +36,7 @@ export interface RecipesBundle {
   alternativeRecipe: AlternativeRecipe;
   expansionRecipes: ExpansionRecipe[];
   dishRecipe?: DishRecipe | null;
+  mealKitPair?: MealKitPairing | null;
 }
 
 interface RecipesViewProps {
@@ -519,6 +523,21 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 
   const dishRecipe = recipes?.dishRecipe || null;
 
+  // 밀키트·완제품 + 곁들임 한상 — 추천 결과에 없으면 로컬 엔진으로 보완하고, '다른 짝꿍'은 여기서 돌린다
+  const [pairTurn, setPairTurn] = useState(0);
+  const [pairOverride, setPairOverride] = useState<MealKitPairing | null>(null);
+  useEffect(() => {
+    setPairTurn(0);
+    setPairOverride(null);
+  }, [recipes]);
+
+  const mealKitPair = useMemo(() => {
+    if (pairOverride) return pairOverride;
+    if (recipes?.mealKitPair) return recipes.mealKitPair;
+    if (ingredients.length === 0) return null;
+    return buildMealKitPairing(ingredients, 0);
+  }, [pairOverride, recipes, ingredients]);
+
   return (
     <div className="space-y-4">
       {/* 먹고 싶은 음식 입력 */}
@@ -881,7 +900,23 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             </article>
           )}
 
-          {/* 3. 확장 레시피 */}
+          {/* 3. 밀키트·완제품 + 곁들임 사이드 한상 */}
+          {mealKitPair && (
+            <MealKitPairCard
+              pair={mealKitPair}
+              isFavorite={favoriteTitles.has(mealKitPair.title)}
+              onToggleFavorite={onToggleFavorite}
+              onAddToCart={onAddToCart}
+              onStartCooking={onStartCooking}
+              onShuffle={() => {
+                const next = pairTurn + 1;
+                setPairTurn(next);
+                setPairOverride(buildMealKitPairing(ingredients, next));
+              }}
+            />
+          )}
+
+          {/* 4. 확장 레시피 */}
           {expansions.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="px-0.5 text-[13px] font-extrabold text-[#2B2622]">
@@ -986,6 +1021,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       ? '확장'
                       : recipe.recipeType === 'dish'
                       ? '맞춤'
+                      : recipe.recipeType === 'mealKit'
+                      ? '밀키트 한상'
                       : '내 레시피'}
                   </p>
                 </button>
