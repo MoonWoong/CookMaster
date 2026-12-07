@@ -26,6 +26,7 @@ import {
 import {
   normalizeFridgeResponse,
   calculateIngredientFreshness,
+  calculateDDay,
 } from './utils/recipeLogic';
 import { buildLocalRecipes, parseMemoLocally } from './utils/localRecipes';
 import { changeQuantity } from './utils/quantity';
@@ -249,6 +250,23 @@ export default function App() {
       return;
     }
     await updateIngredientInFirestore(item.id, { quantity });
+  };
+
+  /** 카드에서 보관기한(소비기한 / 냉동)을 바로 고칠 때 */
+  const handleSaveExpiry = async (item: ParsedIngredient, expiryDate: string) => {
+    const updates: Partial<ParsedIngredient> = {
+      expiryDate,
+      status: calculateDDay(expiryDate).status,
+    };
+    // 등록일 기준으로 보던 재료를 날짜로 고치면 유통기한 기준으로 전환한다.
+    if (item.dateManageType === 'registered') updates.dateManageType = 'expiry';
+
+    await updateIngredientInFirestore(item.id, updates);
+    showToast(
+      expiryDate.includes('냉동')
+        ? `${item.name} 냉동 · 기한 없음으로 바꿨어요`
+        : `${item.name} 보관기한을 ${expiryDate}로 바꿨어요`
+    );
   };
 
   const handleAddToCart = async (name: string, reason = '냉장고에서 담음') => {
@@ -564,6 +582,7 @@ export default function App() {
             onDelete={(item) => setPendingAction({ kind: 'delete', item })}
             onAddToCart={handleAddToCart}
             onCleanExpired={() => setPendingAction({ kind: 'clean', items: expiredItems })}
+            onSaveExpiry={handleSaveExpiry}
           />
         )}
 

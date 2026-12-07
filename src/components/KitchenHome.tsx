@@ -3,6 +3,7 @@ import { ChefHat, Plus, Search, Sparkles, Sparkle, Trash2, Refrigerator } from '
 import { ParsedIngredient, ShoppingListItem } from '../types/fridge';
 import { calculateIngredientFreshness } from '../utils/recipeLogic';
 import { IngredientCard } from './IngredientCard';
+import { ExpiryEditSheet } from './ExpiryEditSheet';
 
 interface KitchenHomeProps {
   ingredients: ParsedIngredient[];
@@ -17,6 +18,7 @@ interface KitchenHomeProps {
   onDelete: (item: ParsedIngredient) => void;
   onAddToCart: (name: string) => void;
   onCleanExpired: () => void;
+  onSaveExpiry: (item: ParsedIngredient, expiryDate: string) => Promise<void>;
 }
 
 type SortKey = 'urgency' | 'recent' | 'name';
@@ -44,10 +46,12 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
   onDelete,
   onAddToCart,
   onCleanExpired,
+  onSaveExpiry,
 }) => {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('urgency');
   const [filter, setFilter] = useState<FilterKey>('all');
+  const [expiryTarget, setExpiryTarget] = useState<ParsedIngredient | null>(null);
 
   const decorated = useMemo(
     () =>
@@ -280,6 +284,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
                   onConsume={onConsume}
                   onDelete={onDelete}
                   onAddToCart={onAddToCart}
+                  onEditExpiry={setExpiryTarget}
                 />
               ))}
             </div>
@@ -302,6 +307,12 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
         <Sparkles className="h-3 w-3" />
         냉장고를 부탁해 · CookMaster
       </p>
+
+      <ExpiryEditSheet
+        item={expiryTarget}
+        onClose={() => setExpiryTarget(null)}
+        onSave={onSaveExpiry}
+      />
     </div>
   );
 };

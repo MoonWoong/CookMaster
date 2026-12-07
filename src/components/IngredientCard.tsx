@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Minus, Plus, ShoppingBasket, Trash2, Check } from 'lucide-react';
+import { Minus, Plus, ShoppingBasket, Trash2, Check, Pencil } from 'lucide-react';
 import { ParsedIngredient } from '../types/fridge';
 import { calculateIngredientFreshness } from '../utils/recipeLogic';
 import { getRecognizableIcon } from '../utils/ingredientIcons';
@@ -12,6 +12,7 @@ interface IngredientCardProps {
   onConsume: (item: ParsedIngredient) => void;
   onDelete: (item: ParsedIngredient) => void;
   onAddToCart: (name: string) => void;
+  onEditExpiry: (item: ParsedIngredient) => void;
 }
 
 export const IngredientCard: React.FC<IngredientCardProps> = ({
@@ -21,6 +22,7 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
   onConsume,
   onDelete,
   onAddToCart,
+  onEditExpiry,
 }) => {
   const freshness = useMemo(() => calculateIngredientFreshness(item), [item.expiryDate, item.dateManageType, item.registeredDate, item.itemType]);
   const icon = getRecognizableIcon(item.name);
@@ -67,9 +69,16 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
         </p>
       </div>
 
-      <div className={`mt-2 inline-flex w-fit items-center rounded-full border px-2 py-1 text-[10.5px] font-bold ${statusStyle}`}>
-        {freshness.label}
-      </div>
+      <button
+        type="button"
+        onClick={() => onEditExpiry(item)}
+        className={`mt-2 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-1 text-[10.5px] font-bold transition-all hover:brightness-[0.97] active:scale-[0.97] ${statusStyle}`}
+        aria-label={`${item.name} 보관기한 수정`}
+        title="눌러서 보관기한 수정"
+      >
+        <span>{freshness.label}</span>
+        <Pencil className="h-2.5 w-2.5 opacity-60" />
+      </button>
 
       <div className="mt-auto flex items-center gap-1.5 pt-3">
         <div className="flex flex-1 items-center justify-between rounded-xl border border-[#ECE2D4] bg-white">
