@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { Check, Plus, Refrigerator, ShoppingBasket, Trash2 } from 'lucide-react';
+import { Check, Plus, Refrigerator, Search, ShoppingBasket, Trash2 } from 'lucide-react';
 import { ShoppingListItem } from '../types/fridge';
 import { ConfirmDialog } from './Sheet';
+
+const coupangSearchUrl = (keyword: string) =>
+  `https://www.coupang.com/np/search?component=&q=${encodeURIComponent(keyword.trim())}`;
 
 interface CartViewProps {
   items: ShoppingListItem[];
@@ -57,7 +60,22 @@ export const CartView: React.FC<CartViewProps> = ({
         >
           {item.item}
         </p>
-        {item.reason && <p className="mt-0.5 truncate text-[10.5px] text-[#8B8176]">{item.reason}</p>}
+        <div className="mt-1 flex min-w-0 items-center gap-1.5">
+          {item.reason && (
+            <p className="min-w-0 flex-1 truncate text-[10.5px] text-[#8B8176]">{item.reason}</p>
+          )}
+          <a
+            href={coupangSearchUrl(item.item)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#F3D8CB] bg-[#FDEDE7] px-2 py-1 text-[10px] font-bold leading-none text-[#C24A28] transition-colors hover:bg-[#F9DFD4]"
+            aria-label={`${item.item} 쿠팡에서 검색`}
+            title="쿠팡에서 검색 (새 창)"
+          >
+            <Search className="h-3 w-3" />
+            쿠팡 검색
+          </a>
+        </div>
       </div>
 
       <button
