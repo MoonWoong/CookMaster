@@ -2298,13 +2298,18 @@ function ensureParsedIngredientsHaveExpiry(items: any[]): any[] {
 
 /** 양념·향신 채소는 '구출 레시피' 주인공으로 쓰지 않는다 (STAPLES + 손질 채소) */
 const HERO_EXCLUDE_PATTERN =
-  /^(소금|설탕|간장|진간장|국간장|참기름|들기름|식용유|올리브유|올리브오일|고춧가루|후추|후춧가루|통깨|깨소금|물|고추장|초고추장|된장|굴소스|맛술|미림|올리고당|물엿|식초|전분|밀가루|부침가루|버터|마늘|다진\s?마늘|대파|쪽파|청양고추|홍고추)$/;
+  /^(소금|설탕|간장|진간장|국간장|참기름|들기름|식용유|올리브유|올리브오일|고춧가루|후추|후춧가루|통깨|깨소금|물|고추장|초고추장|된장|쌈장|춘장|굴소스|맛술|미림|올리고당|물엿|식초|양조식초|발사믹식초|전분|밀가루|부침가루|버터|마늘|다진\s?마늘|대파|쪽파|청양고추|홍고추|베트남건고추|건대추|치아씨드|와사비|케첩|마요네즈|머스타드|홀그레인머스타드)$/;
+
+/** 소스·양념·밀키트·완제품 이름에는 요리 주인공으로 쓰기 어려운 품목이 많다 */
+const HERO_EXCLUDE_INCLUDES =
+  /케첩|마요|와사비|머스타드|소스|드레싱|양념|액젓|액$|시럽|잼|식초|맛술|미림|올리고당|물엿|청$|가루|시즈닝|주스|김자반|구운김|샌드위치|치아바타|바게트|핫도그|브리또|또띠아|칼국수|빠네|파스타|피자|돈까스|만두|교자|떡볶이|리조또|그라탕|즉석|블루베리|딸기|망고|바나나|포도|키위/;
 
 function isHeroIngredient(name?: string): boolean {
   const cleaned = (name || '').replace(/\s+/g, ' ').trim();
   if (!cleaned) return false;
   if (isStaple(cleaned.replace(/\s+/g, ''))) return false;
-  return !HERO_EXCLUDE_PATTERN.test(cleaned);
+  if (HERO_EXCLUDE_PATTERN.test(cleaned)) return false;
+  return !HERO_EXCLUDE_INCLUDES.test(cleaned);
 }
 
 /**

@@ -308,7 +308,7 @@ export default function App() {
     const titles = [
       bundle.urgentRecipe?.title,
       bundle.alternativeRecipe?.title,
-      ...(bundle.expansionRecipes || []).map((r) => r.title),
+      bundle.mealKitPair?.title,
     ].filter((t): t is string => typeof t === 'string' && t.length > 0);
     if (titles.length === 0) return;
     seenTitlesRef.current = Array.from(new Set([...seenTitlesRef.current, ...titles])).slice(-32);
