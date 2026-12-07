@@ -41,3 +41,22 @@ export function cleanIngredientName(raw: string): string {
     .trim()
     .replace(/\s+/g, ' ');
 }
+
+/**
+ * 밥은 늘 집에 있는 기본 상비 재료로 본다.
+ * '김밥·볶음밥·초밥·주먹밥' 같은 완제품/요리명과 구분되도록, 단순한 밥 이름만 참으로 돌려준다.
+ */
+const PLAIN_RICE_NAMES = ['밥', '따뜻한밥', '공기밥', '찬밥', '흰밥', '쌀밥', '현미밥', '잡곡밥'];
+
+export function isPlainRice(raw?: string): boolean {
+  const compact = (raw || '')
+    .replace(/\(.*?\)/g, ' ')
+    .replace(/\[.*?\]/g, ' ')
+    .replace(/\d+(\.\d+)?\s*(개|알|구|공기|그릇|대접|인분|컵|스푼|큰술|작은술|g|kg|ml|L|리터)?/gi, ' ')
+    .replace(/(약간|적당량|조금|한\s*꼬집|한|두|세|반)\s*(공기|그릇|대접)/g, ' ')
+    .replace(/[·,\s]/g, '')
+    .trim();
+  if (!compact) return false;
+  if (PLAIN_RICE_NAMES.includes(compact)) return true;
+  return compact.endsWith('공기');
+}

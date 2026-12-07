@@ -6,6 +6,8 @@
  * - 외부 의존성 없는 순수 TS 모듈이라 브라우저와 Node 어디서든 동작한다.
  */
 
+import { isPlainRice } from './quantity';
+
 export interface FridgeItemLike {
   name: string;
   quantity?: string;
@@ -66,6 +68,7 @@ const STAPLES = [
   '전분',
   '밀가루',
   '버터',
+  '밥',
 ];
 
 /** 재료 이름 별칭(냉장고 품목명에 이 문자열이 들어 있으면 보유로 본다) */
@@ -264,6 +267,7 @@ function polishKorean(text: string): string {
 }
 
 function isStaple(token: string): boolean {
+  if (isPlainRice(token)) return true;
   return STAPLES.includes(token);
 }
 

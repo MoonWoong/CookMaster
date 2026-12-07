@@ -8,6 +8,8 @@
  * - api/[...path].ts 안에 동일 내용이 인라인되어 있다(서버리스 번들 제약). 고칠 때 함께 고칠 것.
  */
 
+import { isPlainRice } from './quantity';
+
 export interface MealKitItemLike {
   name: string;
   quantity?: string;
@@ -92,6 +94,7 @@ const SIDE_STAPLES = [
   '마늘',
   '물',
   '꿀',
+  '밥',
 ];
 
 function matchesAlias(stockName: string, alias: string): boolean {
@@ -541,7 +544,7 @@ function buildSide(
     let resolved: Resolved;
     if (stock) {
       resolved = { display: stock.name, kind: 'stock', stockName: stock.name, status: stock.status };
-    } else if (SIDE_STAPLES.includes(token)) {
+    } else if (SIDE_STAPLES.includes(token) || isPlainRice(token)) {
       resolved = { display: token, kind: 'staple' };
     } else {
       resolved = { display: token, kind: 'missing' };

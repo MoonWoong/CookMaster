@@ -23,7 +23,7 @@ import {
   ParsedIngredient,
   UrgentRecipe,
 } from '../types/fridge';
-import { cleanIngredientName } from '../utils/quantity';
+import { cleanIngredientName, isPlainRice } from '../utils/quantity';
 import { buildMealKitPairing } from '../utils/mealKitPairing';
 import { MealKitPairCard } from './MealKitPairCard';
 import { RecipeStepsBlock, splitBriefSteps } from './RecipeStepsBlock';
@@ -84,6 +84,9 @@ const STAPLES = [
   '버터',
 ];
 
+/** 집에 늘 있는 "밥"은 부족 재료에서 뺀다(김밥·볶음밥·초밥 같은 요리명은 그대로 둔다) */
+const RICE_STAPLES = ['밥', '따뜻한 밥', '공기밥', '찬밥', '흰밥'];
+
 function normalizeName(value: string): string {
   return value.replace(/\s+/g, '').toLowerCase();
 }
@@ -94,6 +97,7 @@ function missingIngredients(recipeIngredients: string[], fridgeNames: string[]):
     const name = cleanIngredientName(raw);
     if (!name || name.length < 1) return;
     if (STAPLES.some((staple) => name.includes(staple))) return;
+    if (RICE_STAPLES.includes(name) || isPlainRice(name)) return;
     const target = normalizeName(name);
     const has = fridgeNames.some((f) => f.includes(target) || target.includes(f));
     if (!has && !result.some((r) => normalizeName(r) === target)) {
