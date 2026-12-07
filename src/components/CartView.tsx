@@ -60,41 +60,41 @@ export const CartView: React.FC<CartViewProps> = ({
         >
           {item.item}
         </p>
-        <div className="mt-1 flex min-w-0 items-center gap-1.5">
-          {item.reason && (
-            <p className="min-w-0 flex-1 truncate text-[10.5px] text-[#8B8176]">{item.reason}</p>
-          )}
-          <a
-            href={coupangSearchUrl(item.item)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#F3D8CB] bg-[#FDEDE7] px-2 py-1 text-[10px] font-bold leading-none text-[#C24A28] transition-colors hover:bg-[#F9DFD4]"
-            aria-label={`${item.item} 쿠팡에서 검색`}
-            title="쿠팡에서 검색 (새 창)"
-          >
-            <Search className="h-3 w-3" />
-            쿠팡 검색
-          </a>
-        </div>
+        {item.reason && (
+          <p className="mt-1 truncate text-[10.5px] text-[#8B8176]">{item.reason}</p>
+        )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => onMoveToFridge(item)}
-        className="cm-btn cm-soft-brand h-8 shrink-0 px-2 text-[10.5px]"
-        title="산 재료를 냉장고에 넣기"
-      >
-        <Refrigerator className="h-3.5 w-3.5" />
-        냉장고로
-      </button>
-      <button
-        type="button"
-        onClick={() => setDeleteTarget(item)}
-        className="shrink-0 rounded-lg p-1.5 text-[#C3B8AA] hover:bg-[#FDEDE7] hover:text-[#C24A28]"
-        aria-label="장바구니에서 지우기"
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <a
+          href={coupangSearchUrl(item.item)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="cm-btn h-8 shrink-0 whitespace-nowrap border-[#F3D8CB] bg-[#FDEDE7] px-2 text-[10.5px] text-[#C24A28] hover:bg-[#F9DFD4]"
+          aria-label={`${item.item} 쿠팡에서 검색`}
+          title="쿠팡에서 검색 (새 창)"
+        >
+          <Search className="h-3.5 w-3.5" />
+          쿠팡 검색
+        </a>
+        <button
+          type="button"
+          onClick={() => onMoveToFridge(item)}
+          className="cm-btn cm-soft-brand h-8 shrink-0 whitespace-nowrap px-2 text-[10.5px]"
+          title="산 재료를 냉장고에 넣기"
+        >
+          <Refrigerator className="h-3.5 w-3.5" />
+          냉장고로
+        </button>
+        <button
+          type="button"
+          onClick={() => setDeleteTarget(item)}
+          className="shrink-0 rounded-lg p-1.5 text-[#C3B8AA] hover:bg-[#FDEDE7] hover:text-[#C24A28]"
+          aria-label="장바구니에서 지우기"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
   );
 
