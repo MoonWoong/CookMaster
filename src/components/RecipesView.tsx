@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChefHat,
   Clock,
@@ -10,7 +10,10 @@ import {
   Star,
   Trash2,
   ArrowRight,
+  Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   AlternativeRecipe,
@@ -100,6 +103,17 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 }) => {
   const [detail, setDetail] = useState<FavoriteRecipe | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FavoriteRecipe | null>(null);
+  /** 조리 순서 보기 방식 — 요리 중에는 전체 흐름이 먼저 보이도록 '전체 보기'가 기본 */
+  const [stepMode, setStepMode] = useState<'all' | 'one'>('all');
+  const [activeStep, setActiveStep] = useState(0);
+  const [doneSteps, setDoneSteps] = useState<number[]>([]);
+
+  useEffect(() => {
+    setStepMode('all');
+    setActiveStep(0);
+    setDoneSteps([]);
+  }, [detail?.id]);
+
 
   const fridgeNames = useMemo(
     () => ingredients.map((i) => normalizeName(i.name)),
@@ -550,21 +564,194 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               </ul>
             </div>
 
-            {detail.steps.length > 0 && (
-              <div>
-                <p className="cm-label">조리 순서</p>
-                <ol className="space-y-2">
-                  {detail.steps.map((step, idx) => (
-                    <li key={idx} className="flex gap-2 text-[12.5px] leading-relaxed text-[#4A443C]">
-                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E8F2ED] text-[10.5px] font-black text-[#1F6F5C]">
-                        {idx + 1}
-                      </span>
-                      {step}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
+            {detail.steps.length > 0 &&
+              (() => {
+                const totalSteps = detail.steps.length;
+                const doneCount = doneSteps.length;
+                const allDone = doneCount === totalSteps;
+                const firstUndone = detail.steps.findIndex((_, i) => !doneSteps.includes(i));
+                const safeActive = Math.min(activeStep, totalSteps - 1);
+                const currentStep = detail.steps[safeActive];
+                const toggleDone = (index: number) =>
+                  setDoneSteps((prev) =>
+                    prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]
+                  );
+
+                return (
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="cm-label !mb-0">
+                        조리 순서
+                        <span className="ml-1.5 text-[11px] font-bold text-[#B4AA9D]">
+                          {doneCount > 0 ? `${doneCount}/${totalSteps} 완료` : `${totalSteps}단계`}
+                        </span>
+                      </p>
+                      <div
+                        className="inline-flex shrink-0 rounded-full bg-[#F3ECE2] p-0.5"
+                        role="tablist"
+                        aria-label="조리 순서 보기 방식"
+                      >
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={stepMode === 'all'}
+                          onClick={() => setStepMode('all')}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            stepMode === 'all'
+                              ? 'bg-white text-[#1F6F5C] shadow-sm'
+                              : 'text-[#8B8176]'
+                          }`}
+                        >
+                          전체 보기
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={stepMode === 'one'}
+                          onClick={() => {
+                            setStepMode('one');
+                            setActiveStep(firstUndone >= 0 ? firstUndone : 0);
+                          }}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                            stepMode === 'one'
+                              ? 'bg-white text-[#1F6F5C] shadow-sm'
+                              : 'text-[#8B8176]'
+                          }`}
+                        >
+                          한 단계씩
+                        </button>
+                      </div>
+                    </div>
+
+                    {stepMode === 'all' ? (
+                      <ol className="mt-2.5 space-y-1">
+                        {detail.steps.map((step, idx) => {
+                          const done = doneSteps.includes(idx);
+                          const isCurrent = !done && idx === firstUndone;
+                          return (
+                            <li
+                              key={idx}
+                              className={`flex items-start gap-2 rounded-xl px-2 py-1.5 transition ${
+                                isCurrent ? 'bg-[#F1F7F4] ring-1 ring-[#CFE4DA]' : ''
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => toggleDone(idx)}
+                                aria-pressed={done}
+                                aria-label={`${idx + 1}단계 ${done ? '완료 취소' : '완료 표시'}`}
+                                className={`mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[10.5px] font-black transition ${
+                                  done
+                                    ? 'bg-[#1F6F5C] text-white'
+                                    : 'bg-[#E8F2ED] text-[#1F6F5C] hover:bg-[#DCEDE4]'
+                                }`}
+                              >
+                                {done ? <Check className="h-3 w-3" strokeWidth={3} /> : idx + 1}
+                              </button>
+                              <p
+                                className={`flex-1 text-[12.5px] leading-relaxed ${
+                                  done
+                                    ? 'text-[#A79C8F] line-through decoration-[#D9CCBC]'
+                                    : 'text-[#4A443C]'
+                                }`}
+                              >
+                                {step}
+                              </p>
+                              {isCurrent && (
+                                <span className="mt-0.5 shrink-0 rounded-full bg-[#1F6F5C]/10 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#1F6F5C]">
+                                  진행 중
+                                </span>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    ) : (
+                      <div className="mt-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="rounded-full bg-[#E8F2ED] px-2.5 py-1 text-[10.5px] font-black text-[#1F6F5C]">
+                            STEP {safeActive + 1} / {totalSteps}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {detail.steps.map((_, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setActiveStep(idx)}
+                                aria-label={`${idx + 1}단계로 이동`}
+                                aria-current={idx === safeActive ? 'step' : undefined}
+                                className={`h-1.5 rounded-full transition-all ${
+                                  idx === safeActive
+                                    ? 'w-5 bg-[#1F6F5C]'
+                                    : doneSteps.includes(idx)
+                                    ? 'w-1.5 bg-[#9CC7B8]'
+                                    : 'w-1.5 bg-[#DCD2C4]'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#F0E7DB]">
+                          <div
+                            className="h-1 rounded-full bg-[#1F6F5C] transition-all"
+                            style={{ width: `${((safeActive + 1) / totalSteps) * 100}%` }}
+                          />
+                        </div>
+
+                        <div className="mt-2 rounded-2xl border border-[#ECE2D4] bg-[#FFFDF9] px-4 py-5">
+                          <p className="text-[15px] font-bold leading-relaxed text-[#2B2622]">
+                            {currentStep}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => toggleDone(safeActive)}
+                          aria-pressed={doneSteps.includes(safeActive)}
+                          className={`cm-btn mt-2 h-9 w-full text-[12px] ${
+                            doneSteps.includes(safeActive) ? 'cm-soft-brand' : 'cm-ghost'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                          {doneSteps.includes(safeActive) ? '이 단계 완료함' : '이 단계 완료 표시'}
+                        </button>
+
+                        <div className="mt-2 grid grid-cols-[auto_1fr] gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveStep((prev) => Math.max(0, prev - 1))}
+                            disabled={safeActive === 0}
+                            className="cm-btn cm-ghost h-10 px-3 text-[12px]"
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                            이전
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setActiveStep((prev) =>
+                                prev < totalSteps - 1 ? prev + 1 : 0
+                              )
+                            }
+                            className="cm-btn cm-primary h-10 text-[12.5px]"
+                          >
+                            {safeActive < totalSteps - 1 ? '다음 단계' : '1단계로'}
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {allDone && (
+                      <div className="mt-2 flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2ED] px-3 py-2 text-[11.5px] font-extrabold text-[#1F6F5C]">
+                        <CheckCircle2 className="h-4 w-4" />
+                        모든 단계 완료 — 맛있게 드세요!
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
