@@ -1,33 +1,36 @@
-import React, { useState, useEffect } from 'react';
-import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { Header } from './components/Header';
-import { InputSection } from './components/InputSection';
-import { IngredientsDashboard } from './components/IngredientsDashboard';
-import { RecipeDisplay } from './components/RecipeDisplay';
-import { ShoppingListSection } from './components/ShoppingListSection';
-import { FavoriteRecipesSection } from './components/FavoriteRecipesSection';
-import { CookingGuideModal } from './components/CookingGuideModal';
-import { ChefTipsBanner } from './components/ChefTipsBanner';
-import { AuthModal } from './components/AuthModal';
-import { PendingIngredientsReviewModal } from './components/PendingIngredientsReviewModal';
-import { RegisterIngredientModal } from './components/RegisterIngredientModal';
-import { FavoriteRecipeDetailModal } from './components/FavoriteRecipeDetailModal';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  FridgeAssistantData,
+  AlertTriangle,
+  Bell,
+  ChefHat,
+  LogIn,
+  Plus,
+  Refrigerator,
+  ShoppingBasket,
+  Star,
+  X,
+} from 'lucide-react';
+import { KitchenHome } from './components/KitchenHome';
+import { AddIngredientSheet } from './components/AddIngredientSheet';
+import { RecipesView, RecipesBundle } from './components/RecipesView';
+import { CartView } from './components/CartView';
+import { AuthPanel } from './components/AuthPanel';
+import { ConfirmDialog, Toast } from './components/Sheet';
+import { CookingGuideModal } from './components/CookingGuideModal';
+import { NotificationSettingsModal } from './components/NotificationSettingsModal';
+import {
+  FavoriteRecipe,
   ParsedIngredient,
   ShoppingListItem,
-  FavoriteRecipe,
-  ItemType,
-  DateManageType,
 } from './types/fridge';
 import {
   normalizeFridgeResponse,
-  calculateDDay,
   calculateIngredientFreshness,
-  extractQuantityFromName,
 } from './utils/recipeLogic';
-import { auth } from './lib/firebase';
+import { buildLocalRecipes, parseMemoLocally } from './utils/localRecipes';
+import { changeQuantity } from './utils/quantity';
 import {
+  displayNameOf,
   getActiveSimpleUser,
   logoutSimpleUser,
   SimpleUser,
@@ -48,7 +51,6 @@ import {
   updateCartItemInFirestore,
   deleteCartItemFromFirestore,
 } from './lib/ingredientsService';
-import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import { NotificationSettings, DEFAULT_NOTIFICATION_SETTINGS } from './types/notification';
 import {
   fetchNotificationSettings,
@@ -56,314 +58,240 @@ import {
   evaluateScheduledAlarm,
   sendBrowserPushNotification,
 } from './lib/notificationService';
-import { ChefHat, Refrigerator, Star, ShoppingCart, Bell, X, AlertTriangle } from 'lucide-react';
 
-export type NavTab = 'fridge' | 'favorites' | 'cart';
+type NavTab = 'home' | 'recipes' | 'cart';
+
+type PendingAction =
+  | { kind: 'consume'; item: ParsedIngredient }
+  | { kind: 'delete'; item: ParsedIngredient }
+  | { kind: 'clean'; items: ParsedIngredient[] }
+  | { kind: 'logout' }
+  | null;
 
 export default function App() {
-  const [activeNavTab, setActiveNavTab] = useState<NavTab>('fridge');
-  const [detailModalRecipe, setDetailModalRecipe] = useState<FavoriteRecipe | null>(null);
+  const [tab, setTab] = useState<NavTab>('home');
   const [currentUser, setCurrentUser] = useState<SimpleUser | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string>('guest');
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isGeneratingRecipes, setIsGeneratingRecipes] = useState<boolean>(false);
-  const [isSavingReview, setIsSavingReview] = useState<boolean>(false);
 
-  // Modals & Notification state
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  const [isReviewModalOpen, setIsReviewModalOpen] = useState<boolean>(false);
-  const [isNotificationModalOpen, setIsNotificationModalOpen] = useState<boolean>(false);
-  const [notificationSettings, setNotificationSettings] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
-  const [scheduledAlarmBanner, setScheduledAlarmBanner] = useState<{
-    message: string;
-    items: ParsedIngredient[];
-  } | null>(null);
-  const [pendingReviewItems, setPendingReviewItems] = useState<ParsedIngredient[]>([]);
+  const [ingredients, setIngredients] = useState<ParsedIngredient[]>([]);
+  const [ingredientsLoaded, setIngredientsLoaded] = useState(false);
+  const [cartItems, setCartItems] = useState<ShoppingListItem[]>([]);
+  const [favorites, setFavorites] = useState<FavoriteRecipe[]>([]);
 
-  // Firestore ingredients state
-  const [firestoreIngredients, setFirestoreIngredients] = useState<ParsedIngredient[]>([]);
+  const [recipes, setRecipes] = useState<RecipesBundle | null>(null);
+  const [generating, setGenerating] = useState(false);
 
-  // Generated recipes & shopping list state
-  const [recipesData, setRecipesData] = useState<{
-    urgentRecipe: FridgeAssistantData['recipes']['urgentRecipe'];
-    alternativeRecipe: FridgeAssistantData['recipes']['alternativeRecipe'];
-    expansionRecipes: FridgeAssistantData['recipes']['expansionRecipes'];
-  } | null>(null);
-
-  const [shoppingList, setShoppingList] = useState<ShoppingListItem[]>([]);
-  const [favoriteRecipes, setFavoriteRecipes] = useState<FavoriteRecipe[]>([]);
-  const [cartRegisterTarget, setCartRegisterTarget] = useState<ShoppingListItem | null>(null);
-  const [isSavingCartFridge, setIsSavingCartFridge] = useState<boolean>(false);
-
-  const [activeCookingRecipe, setActiveCookingRecipe] = useState<{
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const [addPrefill, setAddPrefill] = useState<string>('');
+  const [cartPrefill, setCartPrefill] = useState<ShoppingListItem | null>(null);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [cookingRecipe, setCookingRecipe] = useState<{
     title: string;
     steps: string[];
     ingredients: string[];
   } | null>(null);
 
-  // Cart real-time Firestore synchronization & cross-device persistence
-  useEffect(() => {
-    // One-time migration of any legacy localStorage cart items to Firestore
-    try {
-      const stored = localStorage.getItem(`fridge_cart_${currentUserId}`);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          parsed.forEach(async (it: any) => {
-            if (it && it.item) {
-              await addCartItemToFirestore(it.item, it.reason || '장바구니 항목', currentUserId);
-            }
-          });
-          localStorage.removeItem(`fridge_cart_${currentUserId}`);
-        }
-      }
-    } catch (_) {}
+  const [notificationSettings, setNotificationSettings] =
+    useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
+  const [alarmBanner, setAlarmBanner] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const [loggingOut, setLoggingOut] = useState(false);
 
-    // Real-time subscription to user's cart in Firestore
-    const unsubscribe = subscribeToCartItems(
-      currentUserId,
-      (items) => {
-        setShoppingList(items);
-      },
-      (err) => {
-        console.warn('Cart items subscription notice:', err);
-      }
-    );
-
-    return () => unsubscribe();
-  }, [currentUserId]);
-
-  // 1. Auth & Connection initialization
-  useEffect(() => {
-    testFirestoreConnection();
-
-    // Check simple local account first
-    const simple = getActiveSimpleUser();
-    if (simple) {
-      setCurrentUser(simple);
-      setCurrentUserId(simple.uid);
-    }
-
-    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
-      if (firebaseUser) {
-        const u: SimpleUser = {
-          uid: firebaseUser.uid,
-          id: firebaseUser.email || firebaseUser.uid,
-          nickname: firebaseUser.displayName || '회원',
-          displayName: firebaseUser.displayName || '회원',
-        };
-        setCurrentUser(u);
-        setCurrentUserId(firebaseUser.uid);
-      } else {
-        const simpleStored = getActiveSimpleUser();
-        if (simpleStored) {
-          setCurrentUser(simpleStored);
-          setCurrentUserId(simpleStored.uid);
-        } else {
-          setCurrentUser(null);
-          setCurrentUserId(getCurrentUserId());
-        }
-      }
-    });
-
-    return () => unsubscribeAuth();
+  const showToast = useCallback((message: string) => {
+    setToast(null);
+    setTimeout(() => setToast(message), 10);
   }, []);
 
-  // 2. Real-time Firestore Ingredients sync
+  /* ---------- 로그인 상태 ---------- */
   useEffect(() => {
+    testFirestoreConnection();
+    const stored = getActiveSimpleUser();
+    if (stored) {
+      setCurrentUser(stored);
+      setCurrentUserId(stored.uid);
+    } else {
+      setCurrentUserId(getCurrentUserId());
+    }
+  }, []);
+
+  /* ---------- 실시간 구독 ---------- */
+  useEffect(() => {
+    setIngredientsLoaded(false);
     const unsubscribe = subscribeToIngredients(
       currentUserId,
       (items) => {
-        setFirestoreIngredients(items);
+        setIngredients(items);
+        setIngredientsLoaded(true);
       },
       (err) => {
-        console.warn('Firestore subscription notice:', err);
+        console.warn('Ingredients subscription notice:', err);
+        setIngredientsLoaded(true);
       }
     );
-
     return () => unsubscribe();
   }, [currentUserId]);
 
-  // 3. Real-time Firestore Favorite Recipes sync
   useEffect(() => {
-    const unsubscribe = subscribeToFavoriteRecipes(
-      currentUserId,
-      (recipes) => {
-        setFavoriteRecipes(recipes);
-      },
-      (err) => {
-        console.warn('Favorite recipes subscription notice:', err);
-      }
+    const unsubscribe = subscribeToCartItems(currentUserId, setCartItems, (err) =>
+      console.warn('Cart subscription notice:', err)
     );
-
     return () => unsubscribe();
   }, [currentUserId]);
 
-  // 4. Fetch notification settings for current user
   useEffect(() => {
-    fetchNotificationSettings(currentUserId).then((settings) => {
-      setNotificationSettings(settings);
-    });
+    const unsubscribe = subscribeToFavoriteRecipes(currentUserId, setFavorites, (err) =>
+      console.warn('Favorite subscription notice:', err)
+    );
+    return () => unsubscribe();
   }, [currentUserId]);
 
-  // 5. Periodic check (every 25 seconds) to trigger push notification at user-configured time
   useEffect(() => {
-    const checkScheduledNotification = () => {
-      if (!notificationSettings.enabled || firestoreIngredients.length === 0) return;
+    fetchNotificationSettings(currentUserId).then(setNotificationSettings);
+  }, [currentUserId]);
 
-      const evalResult = evaluateScheduledAlarm(firestoreIngredients, notificationSettings);
-      if (evalResult.shouldTrigger && evalResult.urgentItems.length > 0) {
-        const previewNames = evalResult.urgentItems
-          .slice(0, 3)
-          .map((i) => i.name)
-          .join(', ');
-        const count = evalResult.urgentItems.length;
-        const title = '🚨 [냉장고를 부탁해] 유통기한 임박 식재료 알림!';
-        const body = `'${previewNames}' 등 ${count}개 재료의 유통기한이 임박했습니다. 오늘 AI 요리로 구출해보세요!`;
-
-        // Send browser push notification
-        sendBrowserPushNotification(title, { body });
-
-        // Show in-app banner alert if user currently has window open
-        setScheduledAlarmBanner({
-          message: body,
-          items: evalResult.urgentItems,
-        });
-
-        // Mark today as notified so it only sends once per day
-        const todayStr = new Date().toISOString().slice(0, 10);
-        const updated = {
-          ...notificationSettings,
-          lastNotifiedDate: todayStr,
-        };
+  /* ---------- 알림 (탭이 열려 있을 때) ---------- */
+  useEffect(() => {
+    const check = () => {
+      if (!notificationSettings.enabled || ingredients.length === 0) return;
+      const result = evaluateScheduledAlarm(ingredients, notificationSettings);
+      if (result.shouldTrigger && result.urgentItems.length > 0) {
+        const names = result.urgentItems.slice(0, 3).map((i) => i.name).join(', ');
+        const body = `'${names}' 등 ${result.urgentItems.length}개 재료의 소비기한이 임박했어요. 오늘 한 끼로 구출해볼까요?`;
+        sendBrowserPushNotification('🚨 냉장고를 부탁해 · 소비기한 알림', { body });
+        setAlarmBanner(body);
+        const updated = { ...notificationSettings, lastNotifiedDate: new Date().toISOString().slice(0, 10) };
         setNotificationSettings(updated);
         persistNotificationSettings(updated);
       }
     };
-
-    checkScheduledNotification();
-    const timer = setInterval(checkScheduledNotification, 25000);
+    check();
+    const timer = setInterval(check, 30000);
     return () => clearInterval(timer);
-  }, [firestoreIngredients, notificationSettings]);
+  }, [ingredients, notificationSettings]);
 
-  const handleLogout = async () => {
-    logoutSimpleUser();
-    try {
-      await signOut(auth);
-    } catch (_) {}
-    setCurrentUser(null);
-    setCurrentUserId(getCurrentUserId());
-  };
-
-  const handleAuthSuccess = (u: SimpleUser) => {
-    setCurrentUser(u);
-    setCurrentUserId(u.uid);
-  };
-
-  // Direct Form Add Ingredient Handler -> Saves immediately to Firestore
-  const handleDirectAddIngredient = async (item: Omit<ParsedIngredient, 'id'>) => {
+  /* ---------- 재료 ---------- */
+  const handleSaveDirect = async (item: Omit<ParsedIngredient, 'id'>) => {
     await addIngredientToFirestore(item, currentUserId);
+    if (cartPrefill) {
+      try {
+        await deleteCartItemFromFirestore(cartPrefill.id);
+      } catch (e) {
+        console.warn('Cart cleanup after fridge move failed:', e);
+      }
+      setCartPrefill(null);
+    }
+    showToast(`${item.name} 등록 완료`);
   };
 
-  // AI Extraction Handler -> Shows Review Modal Before Saving
-  const handleAnalyzeExtract = async (text: string, imgData: string | null) => {
-    setIsLoading(true);
+  const handleSaveBatch = async (items: ParsedIngredient[]) => {
+    await batchAddIngredientsToFirestore(items, currentUserId);
+    showToast(`${items.length}개 재료를 냉장고에 담았어요`);
+  };
+
+  const handleAnalyze = async (text: string, imageBase64: string | null) => {
+    const inventory = ingredients.map((i) => ({
+      name: i.name,
+      quantity: i.quantity,
+      expiryDate: i.expiryDate,
+      itemType: i.itemType || 'ingredient',
+      dateManageType: i.dateManageType,
+      registeredDate: i.registeredDate,
+      status: i.status,
+    }));
+
     try {
       const response = await fetch('/api/analyze-fridge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text,
-          imageBase64: imgData,
-          currentIngredients:
-            firestoreIngredients.length > 0
-              ? firestoreIngredients.map((i) => ({
-                  name: i.name,
-                  quantity: i.quantity,
-                  expiryDate: i.expiryDate,
-                  itemType: i.itemType || 'ingredient',
-                  dateManageType: i.dateManageType,
-                  registeredDate: i.registeredDate,
-                  status: i.status,
-                }))
-              : undefined,
+          imageBase64,
+          mode: 'extract',
+          currentIngredients: inventory.length > 0 ? inventory : undefined,
         }),
       });
-
-      if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
+      if (!response.ok) throw new Error(`API ${response.status}`);
+      const json = await response.json();
+      const normalized = normalizeFridgeResponse(json?.data || {});
+      if (normalized.parsedIngredients.length > 0) {
+        return { items: normalized.parsedIngredients };
       }
-
-      const resJson = await response.json();
-      if (resJson.success && resJson.data) {
-        const normalized = normalizeFridgeResponse(resJson.data);
-
-        // Put candidate ingredients into pending review modal! Do NOT auto-save immediately.
-        if (normalized.parsedIngredients && normalized.parsedIngredients.length > 0) {
-          setPendingReviewItems(normalized.parsedIngredients);
-          setIsReviewModalOpen(true);
-        }
-
-        // Cache candidate recipes
-        setRecipesData(normalized.recipes);
-        setShoppingList(normalized.shoppingList);
+      throw new Error('no-items');
+    } catch (err: any) {
+      if (!text) {
+        throw new Error('사진을 읽지 못했어요. 품목을 메모로 적어 다시 시도해 주세요.');
       }
-    } catch (err) {
-      console.error('Analysis error:', err);
-      const fallback = normalizeFridgeResponse({});
-      if (fallback.parsedIngredients && fallback.parsedIngredients.length > 0) {
-        setPendingReviewItems(fallback.parsedIngredients);
-        setIsReviewModalOpen(true);
+      const local = parseMemoLocally(text);
+      if (local.length > 0) {
+        return {
+          items: local,
+          note: 'AI 서버 연결이 원활하지 않아 메모를 직접 읽어 정리했어요. 확인 후 등록해 주세요.',
+        };
       }
-      setRecipesData(fallback.recipes);
-      setShoppingList(fallback.shoppingList);
-    } finally {
-      setIsLoading(false);
+      throw new Error('재료를 읽지 못했어요. 직접 입력으로 등록해 주세요.');
     }
   };
 
-  // Confirm Save from Review Modal
-  const handleConfirmSaveReview = async (confirmedItems: ParsedIngredient[]) => {
-    setIsSavingReview(true);
-    try {
-      await batchAddIngredientsToFirestore(confirmedItems, currentUserId);
-      setIsReviewModalOpen(false);
-    } catch (e) {
-      console.error('Failed to save reviewed ingredients to Firestore:', e);
-    } finally {
-      setIsSavingReview(false);
+  const handleAdjustQuantity = async (item: ParsedIngredient, delta: number) => {
+    const { quantity, depleted } = changeQuantity(item.quantity, delta);
+    if (depleted) {
+      setPendingAction({ kind: 'consume', item });
+      return;
     }
+    await updateIngredientInFirestore(item.id, { quantity });
   };
 
-  const [lastRecommendedMainIngredients, setLastRecommendedMainIngredients] = useState<string[] | null>(null);
-
-  // Trigger recipe generation from already registered Firestore ingredients
-  const handleTriggerRecipeFromRegisteredIngredients = async (selectedMainIngredients?: string[]) => {
-    if (firestoreIngredients.length === 0) return;
-    setIsGeneratingRecipes(true);
-    setLastRecommendedMainIngredients(
-      selectedMainIngredients && selectedMainIngredients.length > 0 ? selectedMainIngredients : null
+  const handleAddToCart = async (name: string, reason = '냉장고에서 담음') => {
+    const exists = cartItems.some(
+      (c) => c.item.replace(/\s+/g, '') === name.replace(/\s+/g, '')
     );
+    if (exists) {
+      showToast('이미 장바구니에 있어요');
+      return;
+    }
+    await addCartItemToFirestore(name, reason, currentUserId);
+    showToast(`${name} 담았어요`);
+  };
 
-    // Scroll smoothly to loading area so user gets instant visual feedback
-    setTimeout(() => {
-      document.getElementById('recipe-generating-loading')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 50);
+  const handleAddManyToCart = async (names: string[], reason: string) => {
+    let added = 0;
+    for (const raw of names) {
+      const name = raw.trim();
+      if (!name) continue;
+      const exists = cartItems.some(
+        (c) =>
+          c.item.replace(/\s+/g, '').includes(name.replace(/\s+/g, '')) ||
+          name.replace(/\s+/g, '').includes(c.item.replace(/\s+/g, ''))
+      );
+      if (exists) continue;
+      await addCartItemToFirestore(name, reason, currentUserId);
+      added += 1;
+    }
+    showToast(added > 0 ? `부족한 재료 ${added}개를 담았어요` : '이미 다 담겨 있어요');
+  };
+
+  /* ---------- 레시피 ---------- */
+  const handleGenerateRecipes = async () => {
+    if (ingredients.length === 0) {
+      showToast('먼저 냉장고에 재료를 넣어주세요');
+      setTab('home');
+      return;
+    }
+    setTab('recipes');
+    setGenerating(true);
+    const ingredientText = ingredients
+      .map((i) => `${i.name} (${i.quantity || '1개'}, 유통기한: ${i.expiryDate})`)
+      .join(', ');
 
     try {
-      const ingredientText = firestoreIngredients
-        .map(
-          (i) =>
-            `${i.name} (${i.itemType === 'side_dish' ? '반찬' : '식재료'}, ${i.quantity || '1개'}, 유통기한: ${i.expiryDate})`
-        )
-        .join(', ');
-
       const response = await fetch('/api/analyze-fridge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: ingredientText,
-          currentIngredients: firestoreIngredients.map((i) => ({
+          currentIngredients: ingredients.map((i) => ({
             name: i.name,
             quantity: i.quantity,
             expiryDate: i.expiryDate,
@@ -372,512 +300,382 @@ export default function App() {
             registeredDate: i.registeredDate,
             status: i.status,
           })),
-          mainIngredients:
-            selectedMainIngredients && selectedMainIngredients.length > 0
-              ? selectedMainIngredients
-              : undefined,
         }),
       });
-
-      if (response.ok) {
-        const resJson = await response.json();
-        if (resJson.success && resJson.data) {
-          const normalized = normalizeFridgeResponse(resJson.data);
-
-          // Client-side guarantee: sanitize urgent recipe against actual fridge ingredients
-          if (firestoreIngredients.length > 0 && normalized.recipes?.urgentRecipe) {
-            const validNames = firestoreIngredients.map((i) => i.name.trim().toLowerCase());
-            const hasCand = (name: string) => {
-              const clean = name
-                .replace(/\(.*?\)/g, '')
-                .replace(/[\d\.]+\s*(개|알|봉|모|단|g|kg|캔|통|팩)/g, '')
-                .trim()
-                .toLowerCase();
-              return validNames.some((v) => v.includes(clean) || clean.includes(v));
-            };
-            const filteredUsed = (normalized.recipes.urgentRecipe.usedExpiringIngredients || []).filter(hasCand);
-            const actualUrgent =
-              firestoreIngredients.find((i) => i.status === 'expired' || i.status === 'warning') ||
-              firestoreIngredients[0];
-
-            normalized.recipes.urgentRecipe.usedExpiringIngredients =
-              filteredUsed.length > 0 ? filteredUsed : [actualUrgent.name];
-
-            // If recipe title contains forbidden phantom ingredients like '콩나물' when user has none, sanitize title
-            if (
-              normalized.recipes.urgentRecipe.title.includes('콩나물') &&
-              !validNames.some((v) => v.includes('콩나물'))
-            ) {
-              normalized.recipes.urgentRecipe.title = `기한 임박 [${actualUrgent.name}] 구출! 셰프 특제 요리`;
-            }
-          }
-
-          setRecipesData(normalized.recipes);
-
-          // Scroll directly down to recipe results
-          setTimeout(() => {
-            const el = document.getElementById('recipes-section');
-            if (el) {
-              el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-          }, 120);
-        }
+      if (!response.ok) throw new Error(`API ${response.status}`);
+      const json = await response.json();
+      const normalized = normalizeFridgeResponse(json?.data || {});
+      if (json?.data?.recipes) {
+        setRecipes(normalized.recipes);
+      } else {
+        throw new Error('no-recipes');
       }
-    } catch (e) {
-      console.error('Failed to generate recipes from existing ingredients:', e);
+    } catch (err) {
+      console.warn('AI recipe fallback:', err);
+      setRecipes(buildLocalRecipes(ingredients));
+      showToast('AI 연결이 원활하지 않아 기본 레시피로 보여드려요');
     } finally {
-      setIsGeneratingRecipes(false);
+      setGenerating(false);
     }
   };
 
-  // Firestore CRUD handlers
-  const handleAddIngredient = async (item: Omit<ParsedIngredient, 'id'>) => {
-    await addIngredientToFirestore(item, currentUserId);
-  };
-
-  const handleUpdateIngredient = async (id: string, updates: Partial<ParsedIngredient>) => {
-    await updateIngredientInFirestore(id, updates);
-  };
-
-  const handleDeleteIngredient = async (id: string) => {
-    await deleteIngredientFromFirestore(id);
-  };
-
-  // Shopping list handlers (Persisted in Firestore across devices)
-  const handleToggleShoppingItem = async (id: string) => {
-    const target = shoppingList.find((i) => i.id === id);
-    if (!target) return;
-    try {
-      await updateCartItemInFirestore(id, { checked: !target.checked });
-    } catch (e) {
-      console.error('Failed to update cart item in Firestore:', e);
-    }
-  };
-
-  const handleDeleteShoppingItem = async (id: string) => {
-    try {
-      await deleteCartItemFromFirestore(id);
-    } catch (e) {
-      console.error('Failed to delete cart item from Firestore:', e);
-    }
-  };
-
-  const handleAddShoppingItem = async (item: string, reason: string) => {
-    try {
-      await addCartItemToFirestore(item, reason, currentUserId);
-    } catch (e) {
-      console.error('Failed to add cart item to Firestore:', e);
-    }
-  };
-
-  // Open fridge registration popup for cart item
-  const handleOpenFridgeRegisterFromCart = (cartItem: ShoppingListItem) => {
-    setCartRegisterTarget(cartItem);
-  };
-
-  // Confirm registration from cart popup -> saves to Firestore with auto status and removes from cart
-  const handleConfirmFridgeRegisterFromCart = async (data: {
-    name: string;
-    expiryDate: string;
-    quantity: string;
-    itemType?: ItemType;
-    dateManageType?: DateManageType;
-    registeredDate?: string;
-  }) => {
-    setIsSavingCartFridge(true);
-    try {
-      const freshness = calculateIngredientFreshness({
-        name: data.name,
-        expiryDate: data.expiryDate,
-        quantity: data.quantity,
-        itemType: data.itemType || 'ingredient',
-        dateManageType: data.dateManageType || 'expiry',
-        registeredDate: data.registeredDate,
-      });
-      await addIngredientToFirestore(
-        {
-          name: data.name,
-          expiryDate: data.expiryDate,
-          quantity: data.quantity,
-          status: freshness.status,
-          itemType: data.itemType || 'ingredient',
-          dateManageType: data.dateManageType || 'expiry',
-          registeredDate: data.registeredDate,
-        },
-        currentUserId
-      );
-
-      // Remove from cart once successfully registered into fridge
-      if (cartRegisterTarget) {
-        await deleteCartItemFromFirestore(cartRegisterTarget.id);
-        setCartRegisterTarget(null);
-      }
-    } catch (e) {
-      console.error('Failed to register ingredient from cart to Firestore:', e);
-      throw e;
-    } finally {
-      setIsSavingCartFridge(false);
-    }
-  };
-
-  // Favorite recipes handlers
-  const favoriteRecipeTitles = new Set(favoriteRecipes.map((r) => r.title));
-
-  const handleToggleFavoriteRecipe = async (
+  /* ---------- 즐겨찾기 ---------- */
+  const handleToggleFavorite = async (
     recipe: Omit<FavoriteRecipe, 'id' | 'userId' | 'createdAt'>
   ) => {
+    const existing = favorites.find((r) => r.title === recipe.title);
     try {
-      const existing = favoriteRecipes.find((r) => r.title === recipe.title);
       if (existing) {
         await deleteFavoriteRecipeFromFirestore(existing.id);
+        showToast('저장을 해제했어요');
       } else {
         await addFavoriteRecipeToFirestore(recipe, currentUserId);
+        showToast('레시피를 저장했어요');
       }
     } catch (e) {
-      console.error('Failed to toggle favorite recipe in Firestore:', e);
+      console.warn('Favorite toggle failed:', e);
+      showToast('저장에 실패했어요');
     }
   };
 
-  const handleDeleteFavoriteRecipe = async (id: string) => {
+  const handleDeleteFavorite = async (id: string) => {
     try {
       await deleteFavoriteRecipeFromFirestore(id);
+      showToast('저장한 레시피를 지웠어요');
     } catch (e) {
-      console.error('Failed to delete favorite recipe from Firestore:', e);
+      console.warn('Favorite delete failed:', e);
     }
   };
 
-  const urgentCount = firestoreIngredients.filter((i) => {
-    const freshness = calculateIngredientFreshness(i);
-    return freshness.status === 'warning' || freshness.status === 'expired';
-  }).length;
+  /* ---------- 확인이 필요한 동작 ---------- */
+  const confirmPending = async () => {
+    const action = pendingAction;
+    setPendingAction(null);
+    if (!action) return;
+
+    if (action.kind === 'consume') {
+      try {
+        await deleteIngredientFromFirestore(action.item.id);
+        showToast(`${action.item.name} 다 쓰셨네요. 냉장고에서 뺐어요`);
+      } catch (e) {
+        console.warn('Consume failed:', e);
+      }
+    } else if (action.kind === 'delete') {
+      try {
+        await deleteIngredientFromFirestore(action.item.id);
+        showToast('삭제했어요');
+      } catch (e) {
+        console.warn('Delete failed:', e);
+      }
+    } else if (action.kind === 'clean') {
+      for (const item of action.items) {
+        try {
+          await deleteIngredientFromFirestore(item.id);
+        } catch (e) {
+          console.warn('Clean failed:', item.name, e);
+        }
+      }
+      showToast(`기한 지난 재료 ${action.items.length}개를 정리했어요`);
+    } else if (action.kind === 'logout') {
+      setLoggingOut(true);
+      logoutSimpleUser();
+      setCurrentUser(null);
+      setCurrentUserId(getCurrentUserId());
+      setLoggingOut(false);
+      showToast('로그아웃했어요');
+    }
+  };
+
+  const pendingDialog = useMemo(() => {
+    if (!pendingAction) return { open: false, title: '', description: '', confirmLabel: '확인' };
+    if (pendingAction.kind === 'consume') {
+      return {
+        open: true,
+        title: `${pendingAction.item.name}을(를) 다 쓰셨나요?`,
+        description: '냉장고 목록에서 빼면 되돌릴 수 있어요.',
+        confirmLabel: '빼기',
+      };
+    }
+    if (pendingAction.kind === 'delete') {
+      return {
+        open: true,
+        title: `${pendingAction.item.name}을(를) 지울까요?`,
+        description: '삭제하면 냉장고 목록에서 사라져요.',
+        confirmLabel: '삭제',
+      };
+    }
+    if (pendingAction.kind === 'clean') {
+      return {
+        open: true,
+        title: `기한 지난 재료 ${pendingAction.items.length}개를 정리할까요?`,
+        description: pendingAction.items.map((i) => i.name).join(', '),
+        confirmLabel: '정리하기',
+      };
+    }
+    return {
+      open: true,
+      title: '로그아웃할까요?',
+      description: '다시 로그인하면 냉장고가 그대로 불러와져요.',
+      confirmLabel: '로그아웃',
+    };
+  }, [pendingAction]);
+
+  const expiredItems = useMemo(
+    () => ingredients.filter((i) => calculateIngredientFreshness(i).status === 'expired'),
+    [ingredients]
+  );
+
+  const userLabel = displayNameOf(currentUser);
+
+  const navItems: { key: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { key: 'home', label: '냉장고', icon: <Refrigerator className="h-[18px] w-[18px]" />, badge: ingredients.length },
+    { key: 'recipes', label: '레시피', icon: <ChefHat className="h-[18px] w-[18px]" />, badge: favorites.length },
+    {
+      key: 'cart',
+      label: '장바구니',
+      icon: <ShoppingBasket className="h-[18px] w-[18px]" />,
+      badge: cartItems.filter((c) => !c.checked).length,
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-slate-100/70 text-slate-900 flex flex-col font-sans selection:bg-emerald-500 selection:text-white">
-      {/* Top Header with Mall-Style Cart Icon and Alarm Settings */}
-      <Header
-        user={currentUser}
-        onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onLogout={handleLogout}
-        cartCount={shoppingList.length}
-        onOpenCart={() => setActiveNavTab('cart')}
-        activeNavTab={activeNavTab}
-        onOpenNotificationModal={currentUser ? () => setIsNotificationModalOpen(true) : undefined}
-        urgentCount={urgentCount}
-        notificationTime={notificationSettings.time}
-        notificationEnabled={notificationSettings.enabled}
-      />
+    <div className="min-h-screen bg-[#FAF6EF]">
+      {/* 상단 바 */}
+      <header className="sticky top-0 z-30 border-b border-[#EEE5D8] bg-[#FAF6EF]/92 backdrop-blur">
+        <div className="mx-auto flex h-14 max-w-[820px] items-center gap-2 px-4">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#1F6F5C] text-white">
+            <Refrigerator className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-black leading-tight text-[#2B2622]">냉장고를 부탁해</p>
+            <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#B4AA9D]">CookMaster</p>
+          </div>
 
-      {/* Top View Navigation Tabs (3-column responsive grid so all tabs fit on mobile without sliding) */}
-      <div className="max-w-6xl w-full mx-auto px-3 sm:px-4 pt-3 sm:pt-5">
-        <div className="grid grid-cols-3 gap-1 sm:gap-2 p-1 sm:p-1.5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs">
-          <button
-            type="button"
-            onClick={() => setActiveNavTab('fridge')}
-            className={`flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-              activeNavTab === 'fridge'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <Refrigerator className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="truncate">
-              <span className="sm:hidden">냉장고</span>
-              <span className="hidden sm:inline">냉장고 & AI 요리</span>
-            </span>
-            {firestoreIngredients.length > 0 && (
-              <span
-                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black shrink-0 ${
-                  activeNavTab === 'fridge'
-                    ? 'bg-emerald-800 text-emerald-100'
-                    : 'bg-slate-200 text-slate-700'
+          {/* 데스크톱 탭 */}
+          <nav className="hidden items-center gap-1 sm:flex">
+            {navItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setTab(item.key)}
+                className={`cm-btn h-8 px-3 text-[12px] ${
+                  tab === item.key ? 'bg-[#1F6F5C] text-white' : 'text-[#6B6157] hover:bg-white'
                 }`}
               >
-                {firestoreIngredients.length}
-              </span>
-            )}
-          </button>
+                {item.label}
+              </button>
+            ))}
+          </nav>
 
-          <button
-            type="button"
-            onClick={() => setActiveNavTab('favorites')}
-            className={`flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-              activeNavTab === 'favorites'
-                ? 'bg-amber-500 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
-          >
-            <Star
-              className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
-                activeNavTab === 'favorites' ? 'fill-white text-white' : 'text-amber-500'
-              }`}
-            />
-            <span className="truncate">
-              <span className="sm:hidden">즐겨찾기</span>
-              <span className="hidden sm:inline">즐겨찾기 레시피</span>
-            </span>
-            <span
-              className={`px-1.5 sm:px-2 py-0.2 sm:py-0.5 rounded-full text-[10px] sm:text-[11px] font-black shrink-0 ${
-                activeNavTab === 'favorites'
-                  ? 'bg-amber-700 text-amber-100'
-                  : 'bg-amber-100 text-amber-800'
-              }`}
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => setIsNotificationOpen(true)}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full text-[#6B6157] hover:bg-white"
+              aria-label="알림 설정"
             >
-              {favoriteRecipes.length}
-            </span>
-          </button>
+              <Bell className="h-4 w-4" />
+              {expiredItems.length > 0 && (
+                <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#E2603C]" />
+              )}
+            </button>
+          )}
 
           <button
             type="button"
-            onClick={() => setActiveNavTab('cart')}
-            className={`flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-              activeNavTab === 'cart'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-            }`}
+            onClick={() => (currentUser ? setPendingAction({ kind: 'logout' }) : setIsAuthOpen(true))}
+            className="cm-btn h-8 shrink-0 gap-1 px-2.5 text-[11.5px] font-bold text-[#2B2622] hover:bg-white"
           >
-            <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
-            <span className="truncate">
-              <span className="sm:hidden">장바구니</span>
-              <span className="hidden sm:inline">일반 장바구니</span>
-            </span>
-            {shoppingList.length > 0 && (
-              <span
-                className={`px-1.5 sm:px-2 py-0.2 sm:py-0.5 rounded-full text-[10px] sm:text-[11px] font-black shrink-0 ${
-                  activeNavTab === 'cart'
-                    ? 'bg-slate-700 text-slate-100'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {shoppingList.length}
-              </span>
+            {currentUser ? (
+              <>
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#E8F2ED] text-[10px] font-black text-[#1F6F5C]">
+                  {userLabel.slice(0, 1)}
+                </span>
+                <span className="max-w-[64px] truncate">{userLabel}님</span>
+              </>
+            ) : (
+              <>
+                <LogIn className="h-3.5 w-3.5" />
+                로그인
+              </>
             )}
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Main Container */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-5 sm:py-7 space-y-8">
-        {/* In-app Notification Alarm Banner when triggered */}
-        {scheduledAlarmBanner && (
-          <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 text-white shadow-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-fadeIn border border-amber-300">
-            <div className="flex items-center gap-3.5">
-              <div className="p-3 bg-white/20 rounded-2xl shrink-0">
-                <Bell className="w-6 h-6 text-yellow-200 animate-bounce" />
-              </div>
-              <div>
-                <span className="text-[11px] font-black uppercase tracking-wider text-amber-100 block">
-                  🔔 설정하신 알림 시간({notificationSettings.time}) • 유통기한 임박 식재료 구출 알림!
-                </span>
-                <p className="text-xs sm:text-sm font-extrabold text-white mt-0.5 leading-snug">
-                  {scheduledAlarmBanner.message}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+      <main className="mx-auto w-full max-w-[820px] px-4 pb-28 pt-4 sm:pb-10">
+        {alarmBanner && (
+          <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-[#F4E3BC] bg-[#FDF3DC] px-3.5 py-3">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B67A0C]" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[12px] font-bold leading-snug text-[#8A5B04]">{alarmBanner}</p>
               <button
                 type="button"
                 onClick={() => {
-                  setActiveNavTab('fridge');
-                  setScheduledAlarmBanner(null);
-                  document.getElementById('input-section')?.scrollIntoView({ behavior: 'smooth' });
+                  setAlarmBanner(null);
+                  setTab('recipes');
+                  void handleGenerateRecipes();
                 }}
-                className="px-4 py-2 rounded-xl bg-white hover:bg-amber-50 text-amber-950 font-black text-xs shadow-xs transition-all cursor-pointer"
+                className="mt-1.5 text-[11px] font-extrabold text-[#B67A0C] underline underline-offset-2"
               >
-                냉장고 재고 확인
-              </button>
-              <button
-                type="button"
-                onClick={() => setScheduledAlarmBanner(null)}
-                className="p-2 rounded-xl bg-black/15 hover:bg-black/30 text-white transition-all cursor-pointer"
-                title="알림 배너 닫기"
-              >
-                <X className="w-4 h-4" />
+                지금 레시피 고르기
               </button>
             </div>
-          </div>
-        )}
-        {/* TAB 1: REFRIGERATOR & AI RECIPES */}
-        {activeNavTab === 'fridge' && (
-          <div className="space-y-8 animate-fadeIn">
-            {/* STEP 1: Input Section (Direct Form or AI Scan with Review) */}
-            <InputSection
-              onDirectAddIngredient={handleDirectAddIngredient}
-              onAnalyzeExtract={handleAnalyzeExtract}
-              isLoading={isLoading}
-            />
-
-            {/* Loading Indicator Overlay/Banner */}
-            {isLoading && (
-              <div className="bg-white rounded-3xl p-8 border border-emerald-200 text-center shadow-md animate-pulse">
-                <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
-                  <ChefHat className="w-8 h-8 animate-spin" />
-                </div>
-                <h3 className="text-lg font-bold text-slate-800 mb-1">
-                  AI가 식재료와 유통기한을 정밀 분석하고 있습니다...
-                </h3>
-                <p className="text-xs text-slate-500">
-                  분석이 완료되면 등록 전 수정 가능한 검토 목록을 띄워드립니다.
-                </p>
-              </div>
-            )}
-
-            {/* STEP 2: Ingredients Dashboard with Inventory Management */}
-            <IngredientsDashboard
-              ingredients={firestoreIngredients}
-              onAddIngredient={handleAddIngredient}
-              onUpdateIngredient={handleUpdateIngredient}
-              onDeleteIngredient={handleDeleteIngredient}
-              onTriggerRecipeGeneration={handleTriggerRecipeFromRegisteredIngredients}
-              isGeneratingRecipes={isGeneratingRecipes}
-              onAddShoppingItem={handleAddShoppingItem}
-            />
-
-            {/* Recipe Generation Loading Banner */}
-            {isGeneratingRecipes && (
-              <div
-                id="recipe-generating-loading"
-                className="bg-gradient-to-r from-emerald-500/10 via-amber-500/10 to-emerald-500/10 border-2 border-emerald-400/40 rounded-3xl p-8 text-center shadow-lg animate-pulse"
-              >
-                <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md">
-                  <ChefHat className="w-8 h-8 animate-bounce" />
-                </div>
-                <h3 className="text-xl font-black text-slate-900 mb-2">
-                  {lastRecommendedMainIngredients && lastRecommendedMainIngredients.length > 0
-                    ? `'${lastRecommendedMainIngredients.join(', ')}' 메인 맞춤 요리 레시피를 만드는 중...`
-                    : '보유 중인 재고 기반 특급 맞춤 레시피를 개발하고 있습니다...'}
-                </h3>
-                <p className="text-sm text-slate-600 max-w-md mx-auto">
-                  재료 조합과 유통기한 우선순위를 반영하여 셰프급 레시피와 필요 추가 재료 목록을 즉시 준비합니다.
-                </p>
-              </div>
-            )}
-
-            {/* STEP 3: Recipes Section (Shown when recipe recommendation generated) */}
-            {recipesData && !isLoading && (
-              <div id="recipes-section" className="space-y-8 animate-fadeIn scroll-mt-6">
-                <RecipeDisplay
-                  urgentRecipe={recipesData.urgentRecipe}
-                  alternativeRecipe={recipesData.alternativeRecipe}
-                  expansionRecipes={recipesData.expansionRecipes}
-                  onStartCooking={(recipe) => setActiveCookingRecipe(recipe)}
-                  onAddShoppingItem={handleAddShoppingItem}
-                  favoriteRecipeTitles={favoriteRecipeTitles}
-                  onToggleFavorite={handleToggleFavoriteRecipe}
-                />
-              </div>
-            )}
-
-            {/* Smart Storage Tips (Shows tips for fridge ingredients if matching, or random) */}
-            <ChefTipsBanner ingredients={firestoreIngredients} />
+            <button
+              type="button"
+              onClick={() => setAlarmBanner(null)}
+              className="shrink-0 rounded-lg p-1 text-[#B67A0C]"
+              aria-label="알림 닫기"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         )}
 
-        {/* TAB 2: FAVORITE RECIPES (SEPARATE DEDICATED PAGE / TAB) */}
-        {activeNavTab === 'favorites' && (
-          <div className="animate-fadeIn">
-            <FavoriteRecipesSection
-              favorites={favoriteRecipes}
-              onDeleteFavorite={handleDeleteFavoriteRecipe}
-              onStartCooking={(recipe) => setActiveCookingRecipe(recipe)}
-              onAddShoppingItem={handleAddShoppingItem}
-              onOpenDetail={(recipe) => setDetailModalRecipe(recipe)}
-              onNavigateToFridge={() => setActiveNavTab('fridge')}
-            />
-          </div>
+        {tab === 'home' && (
+          <KitchenHome
+            ingredients={ingredients}
+            cartItems={cartItems}
+            loading={!ingredientsLoaded}
+            userName={userLabel}
+            generatingRecipes={generating}
+            onAskRecipes={handleGenerateRecipes}
+            onOpenAdd={() => {
+              setCartPrefill(null);
+              setAddPrefill('');
+              setIsAddOpen(true);
+            }}
+            onAdjustQuantity={handleAdjustQuantity}
+            onConsume={(item) => setPendingAction({ kind: 'consume', item })}
+            onDelete={(item) => setPendingAction({ kind: 'delete', item })}
+            onAddToCart={handleAddToCart}
+            onCleanExpired={() => setPendingAction({ kind: 'clean', items: expiredItems })}
+          />
         )}
 
-        {/* TAB 3: GENERAL SHOPPING CART (SEPARATE DEDICATED PAGE / TAB) */}
-        {activeNavTab === 'cart' && (
-          <div className="animate-fadeIn">
-            <ShoppingListSection
-              items={shoppingList}
-              onToggleItem={handleToggleShoppingItem}
-              onDeleteItem={handleDeleteShoppingItem}
-              onAddItem={handleAddShoppingItem}
-              onRegisterToFridge={handleOpenFridgeRegisterFromCart}
-            />
-          </div>
+        {tab === 'recipes' && (
+          <RecipesView
+            ingredients={ingredients}
+            recipes={recipes}
+            loading={generating}
+            favorites={favorites}
+            onGenerate={handleGenerateRecipes}
+            onToggleFavorite={handleToggleFavorite}
+            onDeleteFavorite={handleDeleteFavorite}
+            onAddToCart={handleAddManyToCart}
+            onStartCooking={setCookingRecipe}
+            onOpenAdd={() => {
+              setCartPrefill(null);
+              setAddPrefill('');
+              setIsAddOpen(true);
+            }}
+          />
+        )}
+
+        {tab === 'cart' && (
+          <CartView
+            items={cartItems}
+            onToggle={(item) => updateCartItemInFirestore(item.id, { checked: !item.checked })}
+            onDelete={(item) => deleteCartItemFromFirestore(item.id)}
+            onAdd={(name, reason) => addCartItemToFirestore(name, reason || '직접 추가', currentUserId)}
+            onMoveToFridge={(item) => {
+              setCartPrefill(item);
+              setAddPrefill(item.item);
+              setIsAddOpen(true);
+            }}
+          />
         )}
       </main>
 
-      {/* Review Modal for AI Detected Items Before Firestore Save */}
-      <PendingIngredientsReviewModal
-        isOpen={isReviewModalOpen}
-        onClose={() => setIsReviewModalOpen(false)}
-        pendingItems={pendingReviewItems}
-        onConfirmSave={handleConfirmSaveReview}
-        isSaving={isSavingReview}
-      />
-
-      {/* Ingredient Registration Modal (Opened from Shopping Cart) */}
-      <RegisterIngredientModal
-        isOpen={!!cartRegisterTarget}
-        onClose={() => setCartRegisterTarget(null)}
-        initialName={cartRegisterTarget?.item || ''}
-        initialQuantity={
-          cartRegisterTarget
-            ? extractQuantityFromName(cartRegisterTarget.item)?.quantity || '1개'
-            : '1개'
-        }
-        sourceNote={
-          cartRegisterTarget
-            ? `장바구니 '${cartRegisterTarget.item}' 구매 완료 후 냉장고 등록`
-            : undefined
-        }
-        onConfirm={handleConfirmFridgeRegisterFromCart}
-        isSaving={isSavingCartFridge}
-      />
-
-      {/* Favorite Recipe Detail Modal (Allows viewing steps & putting ingredients into cart) */}
-      <FavoriteRecipeDetailModal
-        recipe={detailModalRecipe}
-        isOpen={!!detailModalRecipe}
-        onClose={() => setDetailModalRecipe(null)}
-        onStartCooking={(recipe) => {
-          setDetailModalRecipe(null);
-          setActiveCookingRecipe(recipe);
+      {/* 추가 FAB */}
+      <button
+        type="button"
+        onClick={() => {
+          setCartPrefill(null);
+          setAddPrefill('');
+          setIsAddOpen(true);
         }}
-        onAddShoppingItem={handleAddShoppingItem}
-        onDeleteFavorite={handleDeleteFavoriteRecipe}
-        onNavigateToCart={() => setActiveNavTab('cart')}
+        className="cm-fab cm-btn rounded-full bg-[#E2603C] text-white shadow-[0_10px_24px_-8px_rgba(226,96,60,0.75)] cm-fab-only-mobile"
+        style={{ height: 52, width: 52 }}
+        aria-label="재료 추가"
+      >
+        <Plus className="h-6 w-6" />
+      </button>
+
+      {/* 모바일 하단 탭 */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[#EEE5D8] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
+        <div className="mx-auto flex max-w-[820px] items-stretch">
+          {navItems.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`relative flex flex-1 flex-col items-center gap-1 py-2.5 text-[10.5px] font-bold ${
+                tab === item.key ? 'text-[#1F6F5C]' : 'text-[#A79C8E]'
+              }`}
+            >
+              {item.icon}
+              {item.label}
+              {!!item.badge && item.badge > 0 && (
+                <span className="absolute right-[26%] top-1.5 min-w-[15px] rounded-full bg-[#E2603C] px-1 text-[9px] font-black leading-[15px] text-white">
+                  {item.badge > 99 ? '99' : item.badge}
+                </span>
+              )}
+              {tab === item.key && (
+                <span className="absolute inset-x-[30%] bottom-0 h-0.5 rounded-full bg-[#1F6F5C]" />
+              )}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <AddIngredientSheet
+        open={isAddOpen}
+        onClose={() => {
+          setIsAddOpen(false);
+          setCartPrefill(null);
+        }}
+        initialName={addPrefill}
+        onSaveDirect={handleSaveDirect}
+        onAnalyze={handleAnalyze}
+        onSaveBatch={handleSaveBatch}
       />
 
-      {/* Simple Auth Modal (ID / Password / Nickname) */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        onAuthSuccess={handleAuthSuccess}
+      <AuthPanel
+        open={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onSuccess={(user) => {
+          setCurrentUser(user);
+          setCurrentUserId(user.uid);
+          showToast(`${user.displayName}님, 반가워요!`);
+        }}
       />
 
-      {/* Interactive Cooking Assistant Modal */}
-      {activeCookingRecipe && (
-        <CookingGuideModal
-          recipe={activeCookingRecipe}
-          onClose={() => setActiveCookingRecipe(null)}
-        />
-      )}
-
-      {/* Push Notification Alarm Settings Modal (Only accessible when logged in) */}
       {currentUser && (
         <NotificationSettingsModal
-          isOpen={isNotificationModalOpen}
-          onClose={() => setIsNotificationModalOpen(false)}
+          isOpen={isNotificationOpen}
+          onClose={() => setIsNotificationOpen(false)}
           settings={notificationSettings}
-          onUpdateSettings={(newSettings) => setNotificationSettings(newSettings)}
-          ingredients={firestoreIngredients}
+          onUpdateSettings={setNotificationSettings}
+          ingredients={ingredients}
         />
       )}
 
-      {/* Footer: Subtle and discreet */}
-      <footer className="bg-white border-t border-slate-200 mt-12 py-5 text-center text-xs text-slate-400">
-        <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>냉장고를 부탁해 • 스마트 주방 AI 어시스턴트 엔진</span>
-          <span className="text-[11px] text-slate-400 font-normal">
-            Firebase Firestore 클라우드 연동됨
-          </span>
-        </div>
-      </footer>
+      {cookingRecipe && (
+        <CookingGuideModal recipe={cookingRecipe} onClose={() => setCookingRecipe(null)} />
+      )}
+
+      <ConfirmDialog
+        open={pendingDialog.open}
+        title={pendingDialog.title}
+        description={pendingDialog.description}
+        confirmLabel={pendingDialog.confirmLabel}
+        danger={pendingAction?.kind !== 'logout'}
+        onClose={() => setPendingAction(null)}
+        onConfirm={confirmPending}
+      />
+
+      <Toast message={toast} onClose={() => setToast(null)} />
     </div>
   );
 }

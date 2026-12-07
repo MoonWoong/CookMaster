@@ -1,48 +1,75 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  FileText,
-  Camera,
   Upload,
   Sparkles,
   X,
   Plus,
   RotateCcw,
   AlertTriangle,
-  Receipt,
-  Refrigerator,
   CheckCircle2,
   Calendar,
   Layers,
-  ArrowRight,
   Clock,
+  Mic,
+  MicOff,
+  Snowflake,
 } from 'lucide-react';
-import { InputMode, ParsedIngredient, IngredientStatus, ItemType, DateManageType } from '../types/fridge';
+import { InputMode, ParsedIngredient, ItemType, DateManageType } from '../types/fridge';
 import { calculateDDay, calculateStorageDay } from '../utils/recipeLogic';
+import {
+  addDaysToDate,
+  formatDateLocal,
+  recommendShelfLife,
+} from '../utils/shelfLife';
 
 interface InputSectionProps {
   onDirectAddIngredient: (item: Omit<ParsedIngredient, 'id'>) => Promise<void>;
   onAnalyzeExtract: (text: string, imageBase64: string | null) => Promise<void>;
   isLoading: boolean;
+  ingredientsCount?: number;
+  ingredientsLoaded?: boolean;
 }
+
+const EXPIRY_QUICK_CHIPS: Array<{
+  id: string;
+  label: string;
+  days: number | null; // null represents '냉동/기한없음'
+}> = [
+  { id: '3d', label: '+3일', days: 3 },
+  { id: '1w', label: '+1주', days: 7 },
+  { id: '2w', label: '+2주', days: 14 },
+  { id: '1m', label: '+1달', days: 30 },
+  { id: 'frozen', label: '냉동/기한없음', days: null },
+];
 
 export const InputSection: React.FC<InputSectionProps> = ({
   onDirectAddIngredient,
   onAnalyzeExtract,
   isLoading,
+  ingredientsCount = 0,
+  ingredientsLoaded = false,
 }) => {
-  const [activeTab, setActiveTab] = useState<'form' | 'ai'>('form');
+  const [activeTab, setActiveTab] = useState<'form' | 'ai'>(() =>
+    ingredientsCount === 0 ? 'ai' : 'form'
+  );
+  const userManuallyChangedTabRef = useRef(false);
+
+  // Sync default tab once initial Firestore ingredients finish loading:
+  // 0 items -> AI multi-memo/photo scan, >= 1 items -> Direct form (unless user already clicked a tab)
+  useEffect(() => {
+    if (!ingredientsLoaded || userManuallyChangedTabRef.current) return;
+    setActiveTab(ingredientsCount === 0 ? 'ai' : 'form');
+  }, [ingredientsLoaded, ingredientsCount]);
 
   // Direct Form State
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [formName, setFormName] = useState('');
   const [formDateManageType, setFormDateManageType] = useState<DateManageType>('expiry');
-  const [formExpiry, setFormExpiry] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 3);
-    return d.toISOString().slice(0, 10);
-  });
-  const [formRegisteredDate, setFormRegisteredDate] = useState(() => {
-    return new Date().toISOString().slice(0, 10);
-  });
+  const [formExpiry, setFormExpiry] = useState(() => addDaysToDate(3));
+  const [isNoExpiry, setIsNoExpiry] = useState(false);
+  const [hasManuallyEditedDate, setHasManuallyEditedDate] = useState(false);
+  const [autoRecommendedNote, setAutoRecommendedNote] = useState<string | null>(null);
+  const [formRegisteredDate, setFormRegisteredDate] = useState(() => formatDateLocal());
   const [formQuantity, setFormQuantity] = useState('1개');
   const [formItemType, setFormItemType] = useState<ItemType>('ingredient');
   const [isSubmittingForm, setIsSubmittingForm] = useState(false);
@@ -55,25 +82,168 @@ export const InputSection: React.FC<InputSectionProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
 
+  // Voice Input (Web Speech API - ko-KR) State
+  const [isSpeechSupported] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
+  });
+  const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const recognitionRef = useRef<any>(null);
+
+  const stopVoiceRecognition = useCallback(() => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onend = null;
+        recognitionRef.current.stop();
+      } catch (_) {}
+      recognitionRef.current = null;
+    }
+    setIsListening(false);
+    setInterimTranscript('');
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopVoiceRecognition();
+    };
+  }, [stopVoiceRecognition]);
+
+  const handleToggleVoiceInput = () => {
+    if (!isSpeechSupported) return;
+
+    if (isListening) {
+      stopVoiceRecognition();
+      return;
+    }
+
+    setSpeechError(null);
+    const SpeechRecognitionAPI =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+
+    if (!SpeechRecognitionAPI) return;
+
+    try {
+      const recognition = new SpeechRecognitionAPI();
+      recognition.lang = 'ko-KR';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+        setInterimTranscript('');
+      };
+
+      recognition.onresult = (event: any) => {
+        let finalText = '';
+        let interim = '';
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const result = event.results[i];
+          const transcript = result[0]?.transcript || '';
+          if (result.isFinal) {
+            finalText += transcript;
+          } else {
+            interim += transcript;
+          }
+        }
+
+        setInterimTranscript(interim.trim());
+
+        if (finalText.trim()) {
+          const chunk = finalText.trim();
+          setAiText((prev) => {
+            const trimmedPrev = prev.trim();
+            if (!trimmedPrev) return chunk;
+            const separator = /[,\n]$/.test(trimmedPrev) ? ' ' : ', ';
+            return `${trimmedPrev}${separator}${chunk}`;
+          });
+        }
+      };
+
+      recognition.onerror = (event: any) => {
+        const errCode = event?.error;
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          setSpeechError('마이크 권한이 차단되어 있어요. 브라우저 주소창에서 마이크를 허용해 주세요.');
+        } else if (errCode === 'audio-capture') {
+          setSpeechError('사용 가능한 마이크를 찾지 못했습니다.');
+        } else if (errCode !== 'no-speech' && errCode !== 'aborted') {
+          setSpeechError('음성 인식 중 잠시 오류가 발생했습니다. 다시 눌러 시도해 주세요.');
+        }
+        stopVoiceRecognition();
+      };
+
+      recognition.onend = () => {
+        recognitionRef.current = null;
+        setIsListening(false);
+        setInterimTranscript('');
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch (_) {
+      setSpeechError('이 환경에서는 음성 입력을 시작할 수 없습니다.');
+      stopVoiceRecognition();
+    }
+  };
+
   // Auto calculated freshness for direct form
-  const formDDay = calculateDDay(formExpiry);
+  const effectiveExpiryValue = isNoExpiry ? '냉동/기한없음' : formExpiry;
+  const formDDay = calculateDDay(effectiveExpiryValue);
   const formStorageDay = calculateStorageDay(formRegisteredDate, undefined, formItemType);
 
-  // Handle Form Submission
-  const handleDirectFormSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formName.trim()) return;
+  // Handle Ingredient Name change with auto shelf-life recommendation
+  const handleFormNameChange = (value: string) => {
+    setFormName(value);
+
+    if (formDateManageType === 'expiry' && !hasManuallyEditedDate) {
+      const rec = recommendShelfLife(value);
+      if (rec) {
+        setIsNoExpiry(false);
+        setFormExpiry(addDaysToDate(rec.days));
+        setAutoRecommendedNote(`${rec.categoryLabel} +${rec.days}일 자동 추천`);
+      } else {
+        setAutoRecommendedNote(null);
+      }
+    }
+  };
+
+  // Handle One-Touch Expiry Preset Chip
+  const handleSelectExpiryChip = (days: number | null) => {
+    setHasManuallyEditedDate(true);
+    setAutoRecommendedNote(null);
+    if (days === null) {
+      setIsNoExpiry(true);
+    } else {
+      setIsNoExpiry(false);
+      setFormExpiry(addDaysToDate(days));
+    }
+  };
+
+  // Handle Form Submission (supports consecutive rapid entry)
+  const submitDirectForm = async () => {
+    if (!formName.trim() || isSubmittingForm) return;
 
     setIsSubmittingForm(true);
     setFormSuccessMessage(null);
 
+    const submittedName = formName.trim();
+
     try {
       const isRegistered = formDateManageType === 'registered';
+      const finalExpiryValue = isRegistered
+        ? formRegisteredDate.trim()
+        : isNoExpiry
+        ? '냉동/기한없음'
+        : formExpiry.trim() || addDaysToDate(7);
       const status = isRegistered ? formStorageDay.status : formDDay.status;
 
       await onDirectAddIngredient({
-        name: formName.trim(),
-        expiryDate: isRegistered ? formRegisteredDate.trim() : (formExpiry.trim() || '정보 없음'),
+        name: submittedName,
+        expiryDate: finalExpiryValue,
         dateManageType: formDateManageType,
         registeredDate: isRegistered ? formRegisteredDate.trim() : undefined,
         quantity: formQuantity.trim() || '1개',
@@ -82,14 +252,42 @@ export const InputSection: React.FC<InputSectionProps> = ({
       });
 
       const typeLabel = formItemType === 'side_dish' ? '반찬' : '식재료';
-      const dateLabel = isRegistered ? `등록일 ${formRegisteredDate}` : `유통기한 ${formExpiry}`;
-      setFormSuccessMessage(`'${formName.trim()}' (${typeLabel} · ${dateLabel}) 등록 완료!`);
+      const dateLabel = isRegistered
+        ? `등록일 ${formRegisteredDate}`
+        : isNoExpiry
+        ? '냉동/기한없음'
+        : `유통기한 ${finalExpiryValue}`;
+      setFormSuccessMessage(`'${submittedName}' (${typeLabel} · ${dateLabel}) 등록 완료!`);
+
+      // Reset fields for rapid consecutive entry & restore auto-recommendation for next item
       setFormName('');
+      setFormQuantity('1개');
+      setHasManuallyEditedDate(false);
+      setIsNoExpiry(false);
+      setAutoRecommendedNote(null);
+      setFormExpiry(addDaysToDate(3));
+
       setTimeout(() => setFormSuccessMessage(null), 2500);
     } catch (e) {
       console.error('Failed to add ingredient:', e);
     } finally {
       setIsSubmittingForm(false);
+      // Automatically refocus ingredient name input after submission completes
+      setTimeout(() => {
+        nameInputRef.current?.focus();
+      }, 0);
+    }
+  };
+
+  const handleDirectFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitDirectForm();
+  };
+
+  const handleQuickEnterKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      submitDirectForm();
     }
   };
 
@@ -108,9 +306,12 @@ export const InputSection: React.FC<InputSectionProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleClearAiInput = () => {
-    setAiText('');
-    setAiImageBase64(null);
+  const handleSwitchTab = (tab: 'form' | 'ai') => {
+    userManuallyChangedTabRef.current = true;
+    if (tab !== 'ai') {
+      stopVoiceRecognition();
+    }
+    setActiveTab(tab);
   };
 
   return (
@@ -130,7 +331,7 @@ export const InputSection: React.FC<InputSectionProps> = ({
         <div className="flex items-center p-1 bg-slate-100 rounded-2xl border border-slate-200/70 self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => setActiveTab('form')}
+            onClick={() => handleSwitchTab('form')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
               activeTab === 'form'
                 ? 'bg-white text-emerald-700 shadow-xs border border-slate-200/60'
@@ -143,7 +344,7 @@ export const InputSection: React.FC<InputSectionProps> = ({
 
           <button
             type="button"
-            onClick={() => setActiveTab('ai')}
+            onClick={() => handleSwitchTab('ai')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
               activeTab === 'ai'
                 ? 'bg-white text-emerald-700 shadow-xs border border-slate-200/60'
@@ -244,9 +445,11 @@ export const InputSection: React.FC<InputSectionProps> = ({
                   {formItemType === 'side_dish' ? '반찬 품목명' : '식재료 품목명'} <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  ref={nameInputRef}
                   type="text"
                   value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
+                  onChange={(e) => handleFormNameChange(e.target.value)}
+                  onKeyDown={handleQuickEnterKeyDown}
                   placeholder={formItemType === 'side_dish' ? '예: 배추김치, 멸치볶음, 진미채' : '예: 찌개용 두부, 대파, 삼겹살'}
                   className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
                   required
@@ -262,6 +465,7 @@ export const InputSection: React.FC<InputSectionProps> = ({
                   type="text"
                   value={formQuantity}
                   onChange={(e) => setFormQuantity(e.target.value)}
+                  onKeyDown={handleQuickEnterKeyDown}
                   placeholder="예: 1모, 300g, 2개, 반봉지"
                   className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10"
                 />
@@ -276,7 +480,9 @@ export const InputSection: React.FC<InputSectionProps> = ({
                     </label>
                     <span
                       className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded shrink-0 ${
-                        formDDay.status === 'expired'
+                        isNoExpiry
+                          ? 'bg-sky-100 text-sky-800'
+                          : formDDay.status === 'expired'
                           ? 'bg-rose-100 text-rose-700'
                           : formDDay.status === 'warning'
                           ? 'bg-amber-100 text-amber-800'
@@ -287,17 +493,74 @@ export const InputSection: React.FC<InputSectionProps> = ({
                     </span>
                   </div>
                   <div className="relative min-w-0 w-full">
-                    <input
-                      type="date"
-                      value={formExpiry}
-                      onChange={(e) => setFormExpiry(e.target.value)}
-                      className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 cursor-pointer"
-                      required
-                    />
+                    {isNoExpiry ? (
+                      <div className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-sky-200 bg-sky-50/70 text-xs sm:text-sm text-sky-900 font-bold flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 truncate">
+                          <Snowflake className="w-4 h-4 text-sky-600 shrink-0" />
+                          <span className="truncate">냉동 보관 / 기한 없음</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsNoExpiry(false);
+                            setHasManuallyEditedDate(true);
+                          }}
+                          className="text-[11px] font-bold text-sky-700 hover:text-sky-900 underline shrink-0 cursor-pointer"
+                        >
+                          날짜 지정
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        type="date"
+                        value={formExpiry}
+                        onChange={(e) => {
+                          setFormExpiry(e.target.value);
+                          setHasManuallyEditedDate(true);
+                          setAutoRecommendedNote(null);
+                        }}
+                        className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/10 cursor-pointer"
+                        required
+                      />
+                    )}
                   </div>
-                  <p className="text-[10px] text-slate-400 mt-1 truncate">
-                    * 유통기한 만료 전 우선 요리 레시피를 추천해드립니다.
-                  </p>
+
+                  {/* One-Touch Expiry Quick Buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {EXPIRY_QUICK_CHIPS.map((chip) => {
+                      const isActive =
+                        chip.days === null
+                          ? isNoExpiry
+                          : !isNoExpiry && formExpiry === addDaysToDate(chip.days);
+                      return (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => handleSelectExpiryChip(chip.days)}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                            isActive
+                              ? chip.days === null
+                                ? 'bg-sky-600 text-white border-sky-600 shadow-2xs'
+                                : 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                              : 'bg-slate-50 hover:bg-emerald-50 text-slate-600 hover:text-emerald-800 border-slate-200'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {autoRecommendedNote ? (
+                    <p className="text-[11px] text-emerald-700 font-semibold mt-1.5 flex items-center gap-1 truncate">
+                      <Sparkles className="w-3 h-3 text-emerald-600 shrink-0" />
+                      <span className="truncate">{autoRecommendedNote}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-slate-400 mt-1 truncate">
+                      * 품목명 입력 시 일반 보관기간이 자동 추천됩니다.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <div className="min-w-0 w-full">
@@ -334,7 +597,10 @@ export const InputSection: React.FC<InputSectionProps> = ({
             </div>
 
             {/* Direct Submit Button */}
-            <div className="pt-2 text-right">
+            <div className="pt-2 flex flex-col sm:flex-row items-center justify-end gap-2.5">
+              <span className="hidden sm:inline text-[11px] text-slate-400 font-medium">
+                Enter 키로 여러 개를 연달아 빠르게 등록할 수 있어요
+              </span>
               <button
                 type="submit"
                 disabled={isSubmittingForm || !formName.trim()}
@@ -366,7 +632,10 @@ export const InputSection: React.FC<InputSectionProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setAiMode('image')}
+              onClick={() => {
+                stopVoiceRecognition();
+                setAiMode('image');
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 aiMode === 'image'
                   ? 'bg-emerald-600 text-white shadow-xs'
@@ -378,24 +647,91 @@ export const InputSection: React.FC<InputSectionProps> = ({
           </div>
 
           {aiMode === 'text' ? (
-            <div className="relative min-w-0 w-full">
-              <textarea
-                rows={4}
-                value={aiText}
-                onChange={(e) => setAiText(e.target.value)}
-                placeholder="예: 두부 1모 (유통기한 내일 10/27), 팽이버섯 1봉 (유통기한 지남), 삼겹살 300g, 계란 5알, 대파 1단, 양파 2개..."
-                className="w-full min-w-0 max-w-full box-border p-4 rounded-2xl border border-slate-200 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 outline-none text-slate-800 text-sm leading-relaxed transition-all placeholder:text-slate-400 bg-slate-50/50"
-              />
-              {aiText && (
-                <button
-                  type="button"
-                  onClick={() => setAiText('')}
-                  className="absolute top-3 right-3 p-1.5 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-600 text-xs flex items-center gap-1 transition-all cursor-pointer"
-                  title="텍스트 지우기"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>비우기</span>
-                </button>
+            <div className="space-y-2 min-w-0 w-full">
+              <p className="text-xs text-slate-600 bg-emerald-50/70 border border-emerald-200/70 rounded-xl px-3.5 py-2 flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  유통기한을 몰라도 품목명만 대충 적으면 AI가 기본 보관기간을 자동으로 채워 드려요.
+                </span>
+              </p>
+
+              <div className="relative min-w-0 w-full">
+                <textarea
+                  rows={4}
+                  value={aiText}
+                  onChange={(e) => setAiText(e.target.value)}
+                  placeholder="예: 계란 한 판, 대파 반 단, 삼겹살 300그램, 두부, 우유 (날짜 없이 품목명만 적어도 괜찮아요!)"
+                  className="w-full min-w-0 max-w-full box-border p-4 pb-12 rounded-2xl border border-slate-200 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 outline-none text-slate-800 text-sm leading-relaxed transition-all placeholder:text-slate-400 bg-slate-50/50"
+                />
+
+                {/* Bottom-Right Toolbar inside Textarea: Voice Input Mic + Clear */}
+                <div className="absolute bottom-3 right-3 flex items-center gap-1.5">
+                  {aiText && (
+                    <button
+                      type="button"
+                      onClick={() => setAiText('')}
+                      className="px-2.5 py-1.5 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-600 text-xs font-semibold flex items-center gap-1 transition-all cursor-pointer"
+                      title="텍스트 지우기"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>비우기</span>
+                    </button>
+                  )}
+
+                  {isSpeechSupported && (
+                    <button
+                      type="button"
+                      onClick={handleToggleVoiceInput}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer border shadow-2xs ${
+                        isListening
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600'
+                          : 'bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border-slate-200 hover:border-emerald-300'
+                      }`}
+                      title={isListening ? '음성 입력 중지' : '마이크로 식재료 말해서 입력하기'}
+                      aria-label={isListening ? '음성 입력 중지' : '음성 입력 시작'}
+                    >
+                      {isListening ? (
+                        <>
+                          <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+                          <MicOff className="w-3.5 h-3.5" />
+                          <span>듣는 중... (중지)</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>음성 입력</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Live Voice Recognition Interim Preview */}
+              {isListening && (
+                <div className="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 animate-fadeIn">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                  <span className="font-medium truncate">
+                    {interimTranscript
+                      ? `인식 중: "${interimTranscript}"`
+                      : '말씀해 주세요... (예: "계란 한 판, 대파 반 단, 삼겹살 300그램")'}
+                  </span>
+                </div>
+              )}
+
+              {/* Voice Input Error Notice */}
+              {speechError && (
+                <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center justify-between gap-2">
+                  <span>{speechError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSpeechError(null)}
+                    className="text-amber-700 hover:text-amber-900 cursor-pointer shrink-0"
+                    aria-label="안내 닫기"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               )}
             </div>
           ) : (
@@ -491,7 +827,10 @@ export const InputSection: React.FC<InputSectionProps> = ({
             <button
               type="button"
               disabled={isLoading || (aiMode === 'text' && !aiText.trim()) || (aiMode === 'image' && !aiImageBase64)}
-              onClick={() => onAnalyzeExtract(aiText, aiImageBase64)}
+              onClick={() => {
+                stopVoiceRecognition();
+                onAnalyzeExtract(aiText, aiImageBase64);
+              }}
               className="w-full sm:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm shadow-md transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
             >
               {isLoading ? (

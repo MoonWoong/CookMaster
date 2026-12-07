@@ -3,8 +3,12 @@ import http from 'http';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
+import {
+  addDaysToDate,
+  estimateShelfLifeDaysWithDefault,
+  formatDateLocal,
+} from './src/utils/shelfLife';
 
 dotenv.config();
 
@@ -15,6 +19,16 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '25mb' }));
+
+// Health check: 배포 환경에서 API 라우트와 GEMINI_API_KEY 설정을 바로 확인한다.
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    runtime: process.env.VERCEL ? 'vercel' : 'local',
+    hasGeminiKey: !!process.env.GEMINI_API_KEY,
+    today: formatDateLocal(new Date()),
+  });
+});
 
 // Initialize GoogleGenAI
 const getAIClient = () => {
@@ -30,12 +44,27 @@ const getAIClient = () => {
   });
 };
 
-const CHEF_SYSTEM_INSTRUCTION = `당신은 버려지는 식재료 없이 최고의 맛을 이끌어내는 대한민국 최고 수준의 셰프이자, 스마트 주방 AI 어시스턴트 '냉장고를 부탁해'의 핵심 엔진입니다.
-오늘 날짜는 2026-10-29입니다. 식재료의 유통기한/보관일과 현재 날짜(2026-10-29)를 비교하여 신선도를 엄밀하게 판별하세요.
+function buildChefSystemInstruction(todayStr: string): string {
+  return `당신은 버려지는 식재료 없이 최고의 맛을 이끌어내는 대한민국 최고 수준의 셰프이자, 스마트 주방 AI 어시스턴트 '냉장고를 부탁해'의 핵심 엔진입니다.
+오늘 날짜는 ${todayStr}입니다. 식재료의 유통기한/보관일과 현재 날짜(${todayStr})를 비교하여 신선도를 엄밀하게 판별하세요.
 
-사용자로부터 냉장고에 있는 식재료 리스트(텍스트) 혹은 냉장고 내부/영수증 사진, 그리고 실제 등록된 냉장고 보유 식재료 리스트를 전달받습니다.
+사용자로부터 냉장고에 있는 식재료 리스트(텍스트/음성 메모) 혹은 냉장고 내부/영수증 사진, 그리고 실제 등록된 냉장고 보유 식재료 리스트를 전달받습니다.
 
-# ★ [절대 규칙] 사용자 실제 보유 재고 정밀 인식 및 식재료 날조(환각) 금지:
+# ★ [절대 규칙 1] 유통기한이 적히지 않은 식재료 자동 소비기한 추정:
+- 사용자가 메모나 음성으로 날짜 없이 품목명만 적은 경우(예: "계란 한 판, 대파 반 단, 삼겹살 300그램, 두부")에도 절대로 expiryDate를 '정보 없음'이나 빈 값으로 두지 마세요!
+- 오늘 날짜(${todayStr})를 기준으로 품목 특성에 맞는 현실적인 예상 소비기한(YYYY-MM-DD)을 자동으로 계산해 채워주세요:
+  * 생선/해산물: +3일
+  * 두부/생고기/콩나물/빵류: +4일
+  * 우유/유제품: +5일
+  * 잎채소/버섯/일반 채소·과일류: +7일
+  * 반찬류: +10일
+  * 계란/뿌리채소(양파,감자,당근)/치즈/가공육: +14일
+  * 김치류: +30일
+  * 냉동식품: +60일
+  * 통조림/캔/건면/소스/장류: +90일
+- 구어체/음성 수량 표현도 깔끔하게 정규화하여 quantity 필드에 분리하세요(예: "계란 한 판" -> name: "계란", quantity: "1판" / "대파 반 단" -> name: "대파", quantity: "반단" / "삼겹살 300그램" -> name: "삼겹살", quantity: "300g").
+
+# ★ [절대 규칙 2] 사용자 실제 보유 재고 정밀 인식 및 식재료 날조(환각) 금지:
 1. 사용자가 현재 가지고 있지 않은 식재료(예: 콩나물이 없는데 콩나물 요리를 추천하거나, 두부가 없는데 두부를 사용하는 것 등)를 절대로 '유통기한 임박 레시피(urgentRecipe)'의 구출 식재료(usedExpiringIngredients)나 주재료로 임의 추가해서는 안 됩니다!
 2. '유통기한 임박 레시피(urgentRecipe)'는 반드시 사용자가 제공한 실제 재고 중 유통기한이 가장 임박했거나 지난 재료(또는 사용자가 지정한 메인 재료)만을 최우선 구출 재료(usedExpiringIngredients)로 삼아야 합니다.
 3. 소금, 설탕, 간장, 식용유, 고춧가루, 다진 마늘, 참기름, 물 등 일반 가정의 기본 양념류를 제외하고는, 사용자가 보유하고 있지 않은 새로운 재료는 오직 '확장 레시피(expansionRecipes)'의 '추가 구매 필요 재료(missingIngredientsToBuy)'나 '쇼핑 리스트(shoppingList)'에만 넣어야 합니다.
@@ -52,9 +81,11 @@ const CHEF_SYSTEM_INSTRUCTION = `당신은 버려지는 식재료 없이 최고�
 {
   "parsedIngredients": [
     {
-      "name": "식재료 이름",
-      "expiryDate": "YYYY-MM-DD 또는 '임박/D-day'",
-      "status": "fresh (신선) 또는 warning (임박) 또는 expired (지남)"
+      "name": "식재료 이름 (수량 제외)",
+      "quantity": "수량 및 단위 (예: 1판, 반단, 300g, 1모)",
+      "expiryDate": "YYYY-MM-DD (날짜 미기재 시 품목별 예상 소비기한 자동 계산)",
+      "status": "fresh (신선) 또는 warning (임박) 또는 expired (지남)",
+      "itemType": "ingredient 또는 side_dish"
     }
   ],
   "recipes": {
@@ -80,11 +111,12 @@ const CHEF_SYSTEM_INSTRUCTION = `당신은 버려지는 식재료 없이 최고�
   },
   "shoppingList": [
     {
-      "item": "쿠팡 링크에 검색할 상품명 (예: 친환경 양파 1kg)",
+      "item": "검색할 상품명 (예: 친환경 양파 1kg)",
       "reason": "유통기한 경과 또는 확장 레시피에 필요한 재료"
     }
   ]
 }`;
+}
 
 interface FallbackIngredient {
   name: string;
@@ -136,50 +168,175 @@ function sanitizeRecipesAgainstInventory(
   return recipes;
 }
 
+// Parse Korean spoken/memo token like "계란 한 판", "대파 반 단", "삼겹살 300그램", "두부"
+function parseSpokenIngredientToken(token: string, idx: number): FallbackIngredient {
+  const now = new Date();
+  // Detect explicit date if written in token
+  const explicitDateMatch = token.match(/(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+  const shortDateMatch = !explicitDateMatch ? token.match(/(\d{1,2})[/](\d{1,2})/) : null;
+
+  // Strip bracketed annotations for clean name/quantity parsing
+  let core = token.replace(/\(.*?\)/g, '').replace(/\[.*?\]/g, '').trim();
+
+  // Normalize Korean spoken units & numbers
+  const koreanNumMap: Record<string, string> = {
+    '한': '1',
+    '하나': '1',
+    '두': '2',
+    '둘': '2',
+    '세': '3',
+    '셋': '3',
+    '네': '4',
+    '넷': '4',
+    '다섯': '5',
+    '여섯': '6',
+    '일곱': '7',
+    '여덟': '8',
+    '아홉': '9',
+    '열': '10',
+  };
+
+  core = core
+    .replace(/그램/g, 'g')
+    .replace(/킬로그램|키로그램|킬로|키로/g, 'kg')
+    .replace(/밀리리터|미리/g, 'ml')
+    .replace(/리터/g, 'L');
+
+  let quantity = '1개';
+  let name = core;
+
+  // Match "반 단", "반 모", "반 포기", "반 봉지", "반 개"
+  const halfMatch = core.match(/^(.*?)\s*(반\s*(?:판|단|모|포기|봉지|봉|개|팩|통|캔|마리|근|병|줄|쪽))\s*$/);
+  // Match Korean numeral + unit: "한 판", "두 모", "세 개"
+  const korNumMatch = !halfMatch
+    ? core.match(/^(.*?)\s*(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*(판|단|모|포기|봉지|봉|개|알|구|팩|통|캔|마리|근|병|줄|쪽|스푼)\s*$/)
+    : null;
+  // Match digit + unit: "300g", "2개", "1.5kg"
+  const digitMatch = !halfMatch && !korNumMatch
+    ? core.match(/^(.*?)\s*(\d+(?:\.\d+)?\s*(?:판|단|모|포기|봉지|봉|개|알|구|팩|통|캔|마리|근|병|줄|쪽|스푼|g|kg|ml|L|l))\s*$/i)
+    : null;
+
+  if (halfMatch && halfMatch[1].trim()) {
+    name = halfMatch[1].trim();
+    quantity = halfMatch[2].replace(/\s+/g, '');
+  } else if (korNumMatch && korNumMatch[1].trim()) {
+    name = korNumMatch[1].trim();
+    const num = koreanNumMap[korNumMatch[2]] || korNumMatch[2];
+    quantity = `${num}${korNumMatch[3]}`;
+  } else if (digitMatch && digitMatch[1].trim()) {
+    name = digitMatch[1].trim();
+    quantity = digitMatch[2].replace(/\s+/g, '');
+  }
+
+  name = name || `식재료 ${idx + 1}`;
+
+  const isExpiredHint = /어제|지남|경과|만료/i.test(token);
+  const isUrgentHint = /오늘|내일|임박|당일/i.test(token);
+  const isSideDish = /김치|볶음|조림|무침|장아찌|젓갈|나물/.test(name);
+
+  let expiryDate: string;
+  let status: 'fresh' | 'warning' | 'expired' = 'fresh';
+
+  if (explicitDateMatch) {
+    const y = explicitDateMatch[1];
+    const m = explicitDateMatch[2].padStart(2, '0');
+    const d = explicitDateMatch[3].padStart(2, '0');
+    expiryDate = `${y}-${m}-${d}`;
+    status = isExpiredHint ? 'expired' : isUrgentHint ? 'warning' : 'fresh';
+  } else if (shortDateMatch) {
+    const y = now.getFullYear();
+    const m = shortDateMatch[1].padStart(2, '0');
+    const d = shortDateMatch[2].padStart(2, '0');
+    expiryDate = `${y}-${m}-${d}`;
+    status = isExpiredHint ? 'expired' : isUrgentHint ? 'warning' : 'fresh';
+  } else if (isExpiredHint) {
+    expiryDate = addDaysToDate(-1, now);
+    status = 'expired';
+  } else if (isUrgentHint) {
+    expiryDate = addDaysToDate(1, now);
+    status = 'warning';
+  } else {
+    const estimatedDays = estimateShelfLifeDaysWithDefault(name);
+    expiryDate = addDaysToDate(estimatedDays, now);
+    status = estimatedDays <= 3 ? 'warning' : 'fresh';
+  }
+
+  return {
+    name,
+    quantity,
+    expiryDate,
+    status,
+    itemType: isSideDish ? 'side_dish' : 'ingredient',
+  };
+}
+
+function ensureParsedIngredientsHaveExpiry(items: any[]): any[] {
+  if (!Array.isArray(items)) return [];
+  const now = new Date();
+  return items.map((item) => {
+    const name = String(item?.name || '').trim();
+    const rawExpiry = String(item?.expiryDate || '').trim();
+    const isMissing =
+      !rawExpiry ||
+      rawExpiry === '정보 없음' ||
+      rawExpiry === '정보없음' ||
+      rawExpiry === '미입력' ||
+      rawExpiry.toLowerCase() === 'unknown' ||
+      rawExpiry.toLowerCase() === 'n/a';
+    if (isMissing && name) {
+      const days = estimateShelfLifeDaysWithDefault(name);
+      return {
+        ...item,
+        expiryDate: addDaysToDate(days, now),
+        status: item?.status || (days <= 3 ? 'warning' : 'fresh'),
+      };
+    }
+    return item;
+  });
+}
+
 // Smart fallback generator that strictly respects actual inventory ingredients without hallucination
 function generateSmartChefFallback(
   textPrompt?: string,
   extraContext?: string,
   mainIngredients?: string[],
-  currentIngredients?: FallbackIngredient[]
+  currentIngredients?: FallbackIngredient[],
+  mode?: 'extract' | 'recommend'
 ) {
   const combined = [textPrompt, extraContext].filter(Boolean).join(' ');
+  const now = new Date();
 
   // 1. Gather concrete inventory items
   let inventory: FallbackIngredient[] = [];
 
-  if (Array.isArray(currentIngredients) && currentIngredients.length > 0) {
+  // In extract mode, ALWAYS parse newly entered textPrompt/extraContext first!
+  if (mode === 'extract' && combined.trim()) {
+    const tokens = combined
+      .split(/[,;\n]+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0 && !t.includes('http') && !t.includes('{') && !t.includes('}'));
+
+    inventory = tokens.slice(0, 20).map((t, idx) => parseSpokenIngredientToken(t, idx));
+  } else if (Array.isArray(currentIngredients) && currentIngredients.length > 0) {
     inventory = currentIngredients
       .filter((i) => i && i.name && i.name.trim())
       .map((i) => ({
         name: i.name.trim(),
         quantity: i.quantity || '1개',
-        expiryDate: i.expiryDate || '2026-10-31',
+        expiryDate: i.expiryDate || addDaysToDate(estimateShelfLifeDaysWithDefault(i.name), now),
         status: (i.status as any) || 'fresh',
         itemType: i.itemType || 'ingredient',
       }));
   }
 
-  // If no currentIngredients provided, parse from prompt text
+  // If no inventory gathered yet, parse from prompt text
   if (inventory.length === 0 && combined.trim()) {
     const tokens = combined
       .split(/[,;\n]+/)
       .map((t) => t.trim())
       .filter((t) => t.length > 0 && !t.includes('http') && !t.includes('{') && !t.includes('}'));
 
-    inventory = tokens.slice(0, 10).map((t, idx) => {
-      // Clean up bracket notes like "(식재료, 1단, 유통기한: 2026-10-25)"
-      const cleanName = t.replace(/\(.*?\)/g, '').replace(/\[.*?\]/g, '').trim();
-      const isUrgent = /임박|만료|어제|지남|경과/i.test(t);
-      const isSideDish = /김치|볶음|조림|무침|장아찌|젓갈|나물/i.test(cleanName);
-      return {
-        name: cleanName || `식재료 ${idx + 1}`,
-        quantity: '1개',
-        expiryDate: isUrgent ? '2026-10-29' : '2026-11-05',
-        status: isUrgent ? 'warning' : 'fresh',
-        itemType: isSideDish ? 'side_dish' : 'ingredient',
-      };
-    });
+    inventory = tokens.slice(0, 20).map((t, idx) => parseSpokenIngredientToken(t, idx));
   }
 
   // 2. Identify Hero Item (Strictly from actual inventory)
@@ -190,7 +347,7 @@ function generateSmartChefFallback(
     hero = matched || {
       name: requested,
       quantity: '1인분',
-      expiryDate: '2026-10-31',
+      expiryDate: addDaysToDate(estimateShelfLifeDaysWithDefault(requested), now),
       status: 'fresh',
       itemType: 'ingredient',
     };
@@ -202,10 +359,10 @@ function generateSmartChefFallback(
     hero = urgentCandidate || inventory[0];
   } else {
     // True empty fallback (only when no input at all)
-    hero = { name: '달걀', quantity: '2알', expiryDate: '2026-10-31', status: 'fresh' };
+    hero = { name: '달걀', quantity: '2알', expiryDate: addDaysToDate(14, now), status: 'fresh' };
     inventory = [
       hero,
-      { name: '대파', quantity: '1/2대', expiryDate: '2026-11-02', status: 'fresh' },
+      { name: '대파', quantity: '1/2대', expiryDate: addDaysToDate(7, now), status: 'fresh' },
     ];
   }
 
@@ -338,7 +495,8 @@ function generateSmartChefFallback(
   return {
     parsedIngredients: inventory.map((item) => ({
       name: item.name,
-      expiryDate: item.expiryDate || '2026-10-31',
+      expiryDate:
+        item.expiryDate || addDaysToDate(estimateShelfLifeDaysWithDefault(item.name), now),
       status: item.status || 'fresh',
       quantity: item.quantity || '1개',
       itemType: item.itemType || 'ingredient',
@@ -416,7 +574,9 @@ function parseImagePayload(imageBase64?: string, mimeType?: string): {
 // API: Analyze Fridge (Text or Image)
 app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
   try {
-    const { text, imageBase64, mimeType, mainIngredients, currentIngredients } = req.body;
+    const { text, imageBase64, mimeType, mainIngredients, currentIngredients, mode } = req.body;
+    const isExtractMode = mode === 'extract';
+    const todayStr = formatDateLocal(new Date());
 
     const inventoryList: FallbackIngredient[] | null =
       Array.isArray(currentIngredients) && currentIngredients.length > 0
@@ -430,9 +590,15 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
         ? `\n[★ 중요: 사용자가 지정한 메인 식재료: ${mainIngredients.join(', ')}]\n반드시 지정된 메인 식재료(${mainIngredients.join(', ')})를 주인공으로 삼아 맛있는 요리 레시피를 제안하세요.`
         : '';
 
+    const extractDirective = isExtractMode
+      ? `\n\n[★ 신규 등록 추출 모드 ★]
+- parsedIngredients 배열에는 오직 사용자가 지금 입력한 텍스트/음성 메모나 사진 속 신규 식재료들만 추출해 주세요(기존 냉장고 보유 목록을 중복 복사하지 마세요).
+- 날짜가 적혀 있지 않은 품목도 오늘(${todayStr}) 기준으로 품목 특성에 맞는 예상 소비기한(YYYY-MM-DD)을 반드시 자동으로 채워주세요.`
+      : '';
+
     // If current registered ingredients exist, construct a strict inventory list directive
     let inventoryDirective = '';
-    if (inventoryList && inventoryList.length > 0) {
+    if (!isExtractMode && inventoryList && inventoryList.length > 0) {
       const itemsFormatted = inventoryList
         .map(
           (i) =>
@@ -455,7 +621,8 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
         text,
         parsedImage.extractedText,
         mainIngredients,
-        inventoryList || undefined
+        inventoryList || undefined,
+        isExtractMode ? 'extract' : 'recommend'
       );
       return res.json({ success: true, data: fallback });
     }
@@ -468,15 +635,15 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
       });
       contents.push({
         text: `다음 냉장고 내부 또는 영수증 사진을 정밀 분석해주세요. 
-식재료 이름과 추정 유통기한/상태를 파악하고, 유통기한 임박 레시피, 남은 재료 대체 레시피, 확장 레시피 및 쇼핑 리스트를 도출하세요.${mainDirective}${inventoryDirective}
+식재료 이름과 추정 유통기한/상태를 파악하고, 유통기한 임박 레시피, 남은 재료 대체 레시피, 확장 레시피 및 쇼핑 리스트를 도출하세요.${mainDirective}${extractDirective}${inventoryDirective}
 사용자 추가 메모: ${combinedContext || '없음'}`,
       });
     } else {
       contents.push({
-        text: `다음 냉장고 보관 식재료 텍스트 및 보유 재고 목록을 정밀 분석해주세요:
-"${combinedContext || '냉장고 재료'}"${mainDirective}${inventoryDirective}
+        text: `다음 냉장고 보관 식재료 텍스트(또는 음성 메모)를 정밀 분석해주세요:
+"${combinedContext || '냉장고 재료'}"${mainDirective}${extractDirective}${inventoryDirective}
 
-식재료 이름과 유통기한 상태를 파악하고, 3가지 핵심 레시피와 쇼핑 리스트를 도출하세요.`,
+식재료 이름, 수량, 유통기한(날짜 미입력 항목은 오늘 ${todayStr} 기준 품목별 예상 소비기한 자동 지정)을 파악하고, 3가지 핵심 레시피와 쇼핑 리스트를 도출하세요.`,
       });
     }
 
@@ -489,7 +656,7 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
       model: 'gemini-3.8-flash',
       contents: { parts: contents },
       config: {
-        systemInstruction: CHEF_SYSTEM_INSTRUCTION,
+        systemInstruction: buildChefSystemInstruction(todayStr),
         responseMimeType: 'application/json',
         temperature: 0.7,
       },
@@ -506,7 +673,10 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
         .replace(/```/g, '')
         .trim();
       parsed = JSON.parse(cleaned);
-      if (parsed?.recipes) {
+      if (Array.isArray(parsed?.parsedIngredients)) {
+        parsed.parsedIngredients = ensureParsedIngredientsHaveExpiry(parsed.parsedIngredients);
+      }
+      if (parsed?.recipes && !isExtractMode) {
         parsed.recipes = sanitizeRecipesAgainstInventory(parsed.recipes, inventoryList);
       }
     } catch (parseErr) {
@@ -515,7 +685,8 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
         text,
         parsedImage.extractedText,
         mainIngredients,
-        inventoryList || undefined
+        inventoryList || undefined,
+        isExtractMode ? 'extract' : 'recommend'
       );
     }
 
@@ -527,7 +698,8 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
       req.body?.text,
       parsedImage.extractedText,
       req.body?.mainIngredients,
-      req.body?.currentIngredients
+      req.body?.currentIngredients,
+      req.body?.mode === 'extract' ? 'extract' : 'recommend'
     );
     return res.json({
       success: true,
@@ -642,6 +814,7 @@ async function startServer() {
   const server = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -662,4 +835,9 @@ async function startServer() {
   });
 }
 
-startServer();
+// Vercel 같은 서버리스 환경에서는 Express 앱만 내보내고 포트를 열지 않는다.
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default app;

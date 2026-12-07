@@ -1,8 +1,201 @@
 @import "tailwindcss";
-@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
+
+:root {
+  --cm-bg: #FAF6EF;
+  --cm-card: #FFFFFF;
+  --cm-ink: #2B2622;
+  --cm-sub: #8B8176;
+  --cm-line: #ECE2D4;
+  --cm-brand: #1F6F5C;
+  --cm-brand-2: #2A8A72;
+  --cm-brand-soft: #E8F2ED;
+  --cm-accent: #E2603C;
+  --cm-accent-soft: #FDEDE7;
+  --cm-warn: #B67A0C;
+  --cm-warn-soft: #FDF3DC;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
 
 body {
-  font-family: "Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  margin: 0;
+  font-family: "Pretendard", "Noto Sans KR", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
   letter-spacing: -0.015em;
+  background-color: var(--cm-bg);
+  color: var(--cm-ink);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+.cm-card {
+  background: var(--cm-card);
+  border: 1px solid var(--cm-line);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(70, 54, 38, 0.04), 0 12px 26px -20px rgba(70, 54, 38, 0.4);
+}
+
+.cm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 12px;
+  font-weight: 700;
+  transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.cm-btn:active {
+  transform: scale(0.975);
+}
+.cm-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cm-primary {
+  background: var(--cm-brand);
+  color: #fff;
+}
+.cm-primary:hover {
+  background: var(--cm-brand-2);
+}
+.cm-ghost {
+  background: #fff;
+  color: var(--cm-ink);
+  border-color: var(--cm-line);
+}
+.cm-ghost:hover {
+  background: #FCF8F2;
+}
+.cm-accent {
+  background: var(--cm-accent);
+  color: #fff;
+}
+.cm-soft-brand {
+  background: var(--cm-brand-soft);
+  color: var(--cm-brand);
+  border-color: transparent;
+}
+
+.cm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  border: 1px solid var(--cm-line);
+  background: #fff;
+  color: var(--cm-sub);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cm-chip[data-active="true"] {
+  background: var(--cm-brand);
+  border-color: var(--cm-brand);
+  color: #fff;
+}
+
+.cm-input {
+  width: 100%;
+  border: 1px solid var(--cm-line);
+  background: #fff;
+  border-radius: 12px;
+  padding: 11px 12px;
+  font-size: 14px;
+  color: var(--cm-ink);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.cm-input::placeholder {
+  color: #B4AA9D;
+}
+.cm-input:focus {
+  border-color: var(--cm-brand);
+  box-shadow: 0 0 0 3px rgba(31, 111, 92, 0.1);
+}
+
+.cm-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cm-sub);
+  margin-bottom: 6px;
+}
+
+.cm-sheet {
+  background: var(--cm-card);
+  border-radius: 24px 24px 0 0;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+@media (min-width: 640px) {
+  .cm-sheet {
+    border-radius: 22px;
+    max-height: 86vh;
+  }
+}
+
+.cm-fab {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  z-index: 40;
+}
+@media (min-width: 640px) {
+  .cm-fab {
+    bottom: 28px;
+    right: max(28px, calc((100vw - 820px) / 2 + 28px));
+  }
+  .cm-fab-only-mobile {
+    display: none;
+  }
+}
+
+.cm-pop {
+  animation: cmPop 0.18s ease-out;
+}
+@keyframes cmPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.cm-fade {
+  animation: cmFade 0.16s ease-out;
+}
+@keyframes cmFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.cm-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }

@@ -6,6 +6,7 @@ import {
   ItemType,
   DateManageType,
 } from '../types/fridge';
+import { addDaysToDate, estimateShelfLifeDaysWithDefault } from './shelfLife';
 
 /**
  * Calculates remaining days from an expiry date string or keyword.
@@ -19,6 +20,11 @@ export function calculateDDay(
   }
 
   const clean = expiryDateStr.trim().toLowerCase();
+
+  // Check for frozen / no-expiry items
+  if (clean.includes('냉동') || clean.includes('기한없음') || clean.includes('기한 없음')) {
+    return { daysRemaining: null, label: '냉동/기한없음', status: 'fresh' };
+  }
 
   // Check for textual hints first
   if (clean.includes('지남') || clean.includes('경과') || clean.includes('만료') || clean.includes('expired')) {
@@ -270,7 +276,17 @@ export function normalizeFridgeResponse(
     const extracted = extractQuantityFromName(rawName);
     const name = extracted.cleanName || rawName;
     const quantity = String(item?.quantity || extracted.quantity || '1개').trim();
-    const expiryDate = String(item?.expiryDate || '정보 없음').trim();
+    const rawExpiry = String(item?.expiryDate || '').trim();
+    const isMissingExpiry =
+      !rawExpiry ||
+      rawExpiry === '정보 없음' ||
+      rawExpiry === '정보없음' ||
+      rawExpiry === '미입력' ||
+      rawExpiry.toLowerCase() === 'unknown' ||
+      rawExpiry.toLowerCase() === 'n/a';
+    const expiryDate = isMissingExpiry
+      ? addDaysToDate(estimateShelfLifeDaysWithDefault(name), baseDate)
+      : rawExpiry;
     const ddayInfo = calculateDDay(expiryDate, baseDate);
 
     // If item.status is provided, respect it unless dday calculation determined expired
@@ -283,12 +299,18 @@ export function normalizeFridgeResponse(
       status = ddayInfo.status === 'expired' ? 'expired' : 'fresh';
     }
 
+    const itemType: ItemType =
+      item?.itemType === 'side_dish' || /김치|볶음|조림|무침|장아찌|젓갈|나물/.test(name)
+        ? 'side_dish'
+        : 'ingredient';
+
     return {
       id: `ing-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
       name,
       expiryDate,
       status,
       quantity,
+      itemType,
     };
   });
 
