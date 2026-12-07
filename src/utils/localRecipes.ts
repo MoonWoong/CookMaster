@@ -1,5 +1,6 @@
-import { ParsedIngredient } from '../types/fridge';
+import { DishRecipe, ParsedIngredient } from '../types/fridge';
 import { calculateIngredientFreshness } from './recipeLogic';
+import { buildDishRecipe } from './dishRecipes';
 import { addDaysToDate, recommendShelfLife } from './shelfLife';
 import { extractQuantityFromName } from './recipeLogic';
 
@@ -26,10 +27,14 @@ export interface LocalRecipesBundle {
     briefSteps: string;
     estimatedTimeMinutes?: number;
   }[];
+  dishRecipe?: DishRecipe | null;
 }
 
 /** AI 응답이 없을 때도 화면이 비지 않도록, 보유 재료만으로 기본 레시피를 만든다. */
-export function buildLocalRecipes(ingredients: ParsedIngredient[]): LocalRecipesBundle {
+export function buildLocalRecipes(
+  ingredients: ParsedIngredient[],
+  desiredDish?: string
+): LocalRecipesBundle {
   const sorted = [...ingredients].sort((a, b) => {
     const rank = (s: string) => (s === 'expired' ? 0 : s === 'warning' ? 1 : 2);
     return rank(calculateIngredientFreshness(a).status) - rank(calculateIngredientFreshness(b).status);
@@ -131,6 +136,7 @@ export function buildLocalRecipes(ingredients: ParsedIngredient[]): LocalRecipes
         estimatedTimeMinutes: 20,
       },
     ],
+    dishRecipe: desiredDish?.trim() ? buildDishRecipe(desiredDish, ingredients) : null,
   };
 }
 

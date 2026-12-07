@@ -5,6 +5,7 @@ import {
   Flame,
   Loader2,
   Plus,
+  Search,
   ShoppingBasket,
   Sparkles,
   Star,
@@ -14,9 +15,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  X,
 } from 'lucide-react';
 import {
   AlternativeRecipe,
+  DishRecipe,
   ExpansionRecipe,
   FavoriteRecipe,
   ParsedIngredient,
@@ -29,6 +32,7 @@ export interface RecipesBundle {
   urgentRecipe: UrgentRecipe;
   alternativeRecipe: AlternativeRecipe;
   expansionRecipes: ExpansionRecipe[];
+  dishRecipe?: DishRecipe | null;
 }
 
 interface RecipesViewProps {
@@ -36,13 +40,18 @@ interface RecipesViewProps {
   recipes: RecipesBundle | null;
   loading: boolean;
   favorites: FavoriteRecipe[];
-  onGenerate: () => void;
+  /** 지금 화면에 띄워 둔 '먹고 싶은 음식' */
+  activeDish?: string;
+  onGenerate: (dish?: string) => void;
   onToggleFavorite: (recipe: Omit<FavoriteRecipe, 'id' | 'userId' | 'createdAt'>) => void;
   onDeleteFavorite: (id: string) => void;
   onAddToCart: (items: string[], reason: string) => void;
   onStartCooking: (recipe: { title: string; steps: string[]; ingredients: string[] }) => void;
   onOpenAdd: () => void;
 }
+
+/** 입력창 아래 빠른 선택 칩 */
+const QUICK_DISHES = ['오므라이스', '김치볶음밥', '부대찌개', '알리오올리오', '된장찌개'];
 
 const STAPLES = [
   '소금',
@@ -89,11 +98,368 @@ function missingIngredients(recipeIngredients: string[], fridgeNames: string[]):
   return result.slice(0, 8);
 }
 
+/* ------------------------------------------------------------------ */
+/* 먹고 싶은 음식 맞춤 레시피 카드                                        */
+/* ------------------------------------------------------------------ */
+interface DesiredDishCardProps {
+  dish: DishRecipe;
+  isFavorite: boolean;
+  onAddToCart: (items: string[], reason: string) => void;
+  onStartCooking: (recipe: { title: string; steps: string[]; ingredients: string[] }) => void;
+  onToggleFavorite: (recipe: Omit<FavoriteRecipe, 'id' | 'userId' | 'createdAt'>) => void;
+  onClear: () => void;
+}
+
+const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
+  dish,
+  isFavorite,
+  onAddToCart,
+  onStartCooking,
+  onToggleFavorite,
+  onClear,
+}) => {
+  const [mode, setMode] = useState<'all' | 'one'>('all');
+  const [active, setActive] = useState(0);
+  const [done, setDone] = useState<number[]>([]);
+
+  useEffect(() => {
+    setMode('all');
+    setActive(0);
+    setDone([]);
+  }, [dish.title]);
+
+  const steps = dish.steps || [];
+  const total = steps.length;
+  const firstUndone = steps.findIndex((_, i) => !done.includes(i));
+  const safeActive = Math.min(active, Math.max(0, total - 1));
+  const toggleDone = (index: number) =>
+    setDone((prev) => (prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]));
+
+  const used = dish.usedFromFridge || [];
+  const subs = dish.substitutions || [];
+  const missing = dish.missingIngredientsToBuy || [];
+  const expiring = dish.usedExpiringIngredients || [];
+
+  return (
+    <article className="cm-card overflow-hidden border-[#BFDCCF]">
+      <div className="flex items-center justify-between gap-2 bg-[#E8F2ED] px-4 py-2">
+        <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold tracking-wide text-[#1F6F5C]">
+          <Sparkles className="h-3 w-3" />
+          먹고 싶은 음식 맞춤
+        </span>
+        <button
+          type="button"
+          onClick={onClear}
+          className="rounded-lg p-1 text-[#7FA898] hover:bg-white/60"
+          aria-label="맞춤 레시피 닫기"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <div className="px-4 pb-4 pt-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h2 className="text-[17px] font-black leading-snug text-[#2B2622]">{dish.title}</h2>
+            {dish.intro && (
+              <p className="mt-0.5 text-[11px] leading-relaxed text-[#8B8176]">{dish.intro}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onToggleFavorite({
+                title: dish.title,
+                recipeType: 'dish',
+                ingredients: dish.ingredients,
+                steps: dish.steps,
+                estimatedTimeMinutes: dish.estimatedTimeMinutes,
+                difficulty: dish.difficulty,
+                chefTip: dish.chefTip,
+              })
+            }
+            className="shrink-0 rounded-lg p-1.5 text-[#C9BEB0] hover:bg-[#F6F0E7]"
+            aria-label="즐겨찾기"
+          >
+            <Star className={`h-4 w-4 ${isFavorite ? 'fill-[#E9A93B] text-[#E9A93B]' : ''}`} />
+          </button>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[#8B8176]">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="h-3.5 w-3.5" />
+            {dish.estimatedTimeMinutes || 20}분
+          </span>
+          <span>냉장고 재료 {used.length}가지</span>
+          {typeof dish.matchRate === 'number' && (
+            <span className="text-[#1F6F5C]">재료 일치 {dish.matchRate}%</span>
+          )}
+          {expiring.length > 0 && (
+            <span className="inline-flex items-center gap-1 text-[#B8462A]">
+              <Flame className="h-3 w-3" />
+              {expiring.join('·')} 소진
+            </span>
+          )}
+        </div>
+
+        {used.length > 0 && (
+          <div className="mt-3">
+            <p className="cm-label">냉장고에서 쓰는 재료</p>
+            <div className="flex flex-wrap gap-1">
+              {used.map((name) => (
+                <span
+                  key={name}
+                  className="rounded-full bg-[#E8F2ED] px-2 py-1 text-[10.5px] font-bold text-[#1F6F5C]"
+                >
+                  ✓ {name}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {subs.length > 0 && (
+          <div className="mt-2.5 rounded-xl bg-[#FDF3DC] px-3 py-2.5 ring-1 ring-[#F4E3BC]">
+            <p className="text-[10.5px] font-extrabold tracking-wide text-[#B67A0C]">
+              대체 재료 제안
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {subs.map((sub, idx) => (
+                <li
+                  key={`${sub.required}-${sub.use}-${idx}`}
+                  className="text-[11.5px] leading-relaxed text-[#7A5A12]"
+                >
+                  <span className="font-extrabold">대체:</span> {sub.required} →{' '}
+                  <span className="font-extrabold">{sub.use}</span> 활용
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {missing.length > 0 ? (
+          <div className="mt-2.5">
+            <p className="cm-label">부족한 재료 {missing.length}</p>
+            <div className="flex flex-wrap gap-1">
+              {missing.map((name) => (
+                <span
+                  key={name}
+                  className="rounded-full bg-[#FDEDE7] px-2 py-1 text-[10.5px] font-bold text-[#B8462A]"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="mt-2.5 flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2ED] px-3 py-2 text-[11.5px] font-extrabold text-[#1F6F5C]">
+            <CheckCircle2 className="h-4 w-4" />
+            냉장고 재료만으로 만들 수 있어요
+          </div>
+        )}
+
+        <div className="mt-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="cm-label !mb-0">
+              조리 순서
+              <span className="ml-1.5 text-[11px] font-bold text-[#B4AA9D]">
+                {done.length > 0 ? `${done.length}/${total} 완료` : `${total}단계`}
+              </span>
+            </p>
+            <div
+              className="inline-flex shrink-0 rounded-full bg-[#F3ECE2] p-0.5"
+              role="tablist"
+              aria-label="조리 순서 보기 방식"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'all'}
+                onClick={() => setMode('all')}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  mode === 'all' ? 'bg-white text-[#1F6F5C] shadow-sm' : 'text-[#8B8176]'
+                }`}
+              >
+                전체 보기
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'one'}
+                onClick={() => {
+                  setMode('one');
+                  setActive(firstUndone >= 0 ? firstUndone : 0);
+                }}
+                className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  mode === 'one' ? 'bg-white text-[#1F6F5C] shadow-sm' : 'text-[#8B8176]'
+                }`}
+              >
+                한 단계씩
+              </button>
+            </div>
+          </div>
+
+          {mode === 'all' ? (
+            <ol className="mt-2 space-y-1">
+              {steps.map((step, idx) => {
+                const isDone = done.includes(idx);
+                const isCurrent = !isDone && idx === firstUndone;
+                return (
+                  <li
+                    key={idx}
+                    className={`flex items-start gap-2 rounded-xl px-2 py-1.5 ${
+                      isCurrent ? 'bg-[#F1F7F4] ring-1 ring-[#CFE4DA]' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleDone(idx)}
+                      aria-pressed={isDone}
+                      aria-label={`${idx + 1}단계 ${isDone ? '완료 취소' : '완료 표시'}`}
+                      className={`mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[10.5px] font-black transition ${
+                        isDone ? 'bg-[#1F6F5C] text-white' : 'bg-[#E8F2ED] text-[#1F6F5C]'
+                      }`}
+                    >
+                      {isDone ? <Check className="h-3 w-3" strokeWidth={3} /> : idx + 1}
+                    </button>
+                    <p
+                      className={`flex-1 text-[12.5px] leading-relaxed ${
+                        isDone
+                          ? 'text-[#A79C8F] line-through decoration-[#D9CCBC]'
+                          : 'text-[#4A443C]'
+                      }`}
+                    >
+                      {step}
+                    </p>
+                    {isCurrent && (
+                      <span className="mt-0.5 shrink-0 rounded-full bg-[#1F6F5C]/10 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#1F6F5C]">
+                        진행 중
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <div className="mt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="rounded-full bg-[#E8F2ED] px-2.5 py-1 text-[10.5px] font-black text-[#1F6F5C]">
+                  STEP {safeActive + 1} / {total}
+                </span>
+                <div className="flex items-center gap-1">
+                  {steps.map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setActive(idx)}
+                      aria-label={`${idx + 1}단계로 이동`}
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx === safeActive
+                          ? 'w-5 bg-[#1F6F5C]'
+                          : done.includes(idx)
+                          ? 'w-1.5 bg-[#9CC7B8]'
+                          : 'w-1.5 bg-[#DCD2C4]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="mt-2 rounded-2xl border border-[#ECE2D4] bg-[#FFFDF9] px-4 py-4">
+                <p className="text-[14px] font-bold leading-relaxed text-[#2B2622]">
+                  {steps[safeActive]}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => toggleDone(safeActive)}
+                aria-pressed={done.includes(safeActive)}
+                className={`cm-btn mt-2 h-9 w-full text-[12px] ${
+                  done.includes(safeActive) ? 'cm-soft-brand' : 'cm-ghost'
+                }`}
+              >
+                <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                {done.includes(safeActive) ? '이 단계 완료함' : '이 단계 완료 표시'}
+              </button>
+
+              <div className="mt-2 grid grid-cols-[auto_1fr] gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActive((prev) => Math.max(0, prev - 1))}
+                  disabled={safeActive === 0}
+                  className="cm-btn cm-ghost h-10 px-3 text-[12px]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  이전
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActive((prev) => (prev < total - 1 ? prev + 1 : 0))}
+                  className="cm-btn cm-primary h-10 text-[12.5px]"
+                >
+                  {safeActive < total - 1 ? '다음 단계' : '1단계로'}
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {total > 0 && done.length === total && (
+            <div className="mt-2 flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2ED] px-3 py-2 text-[11.5px] font-extrabold text-[#1F6F5C]">
+              <CheckCircle2 className="h-4 w-4" />
+              모든 단계 완료 — 맛있게 드세요!
+            </div>
+          )}
+        </div>
+
+        {dish.chefTip && (
+          <p className="mt-3 rounded-xl bg-[#F8F4EC] px-3 py-2 text-[11.5px] leading-relaxed text-[#6B6157]">
+            <span className="font-extrabold text-[#B67A0C]">셰프 팁</span> · {dish.chefTip}
+          </p>
+        )}
+
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              onStartCooking({ title: dish.title, steps: dish.steps, ingredients: dish.ingredients })
+            }
+            className="cm-btn cm-primary h-11 text-[12.5px]"
+          >
+            <ChefHat className="h-4 w-4" />
+            조리 시작
+          </button>
+          <button
+            type="button"
+            onClick={() => onAddToCart(missing, `먹고 싶은 음식: ${dish.title}`)}
+            disabled={missing.length === 0}
+            className="cm-btn cm-ghost h-11 text-[12px] disabled:opacity-100"
+          >
+            {missing.length > 0 ? (
+              <>
+                <ShoppingBasket className="h-4 w-4" />
+                부족 {missing.length}개 담기
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="h-4 w-4 text-[#1F6F5C]" />
+                재료 충분해요
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+};
+
 export const RecipesView: React.FC<RecipesViewProps> = ({
   ingredients,
   recipes,
   loading,
   favorites,
+  activeDish,
   onGenerate,
   onToggleFavorite,
   onDeleteFavorite,
@@ -103,6 +469,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
 }) => {
   const [detail, setDetail] = useState<FavoriteRecipe | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FavoriteRecipe | null>(null);
+  const [dishInput, setDishInput] = useState('');
+
+  useEffect(() => {
+    if (activeDish) setDishInput(activeDish);
+  }, [activeDish]);
   /** 조리 순서 보기 방식 — 요리 중에는 전체 흐름이 먼저 보이도록 '전체 보기'가 기본 */
   const [stepMode, setStepMode] = useState<'all' | 'one'>('all');
   const [activeStep, setActiveStep] = useState(0);
@@ -146,8 +517,85 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     onAddToCart(items, reason);
   };
 
+  const dishRecipe = recipes?.dishRecipe || null;
+
   return (
     <div className="space-y-4">
+      {/* 먹고 싶은 음식 입력 */}
+      <section className="cm-card px-4 py-3.5">
+        <div className="flex items-start gap-2">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E8F2ED] text-[#1F6F5C]">
+            <Sparkles className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] font-black text-[#2B2622]">먹고 싶은 음식</p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-[#8B8176]">
+              이름만 적으면 냉장고 재료를 최대한 써서 레시피를 맞춰드려요.
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = dishInput.trim();
+            if (!value) return;
+            onGenerate(value);
+          }}
+          className="mt-2.5 flex items-center gap-2"
+        >
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#B4AA9D]" />
+            <input
+              value={dishInput}
+              onChange={(e) => setDishInput(e.target.value)}
+              placeholder="예: 오므라이스, 김치볶음밥, 부대찌개"
+              aria-label="먹고 싶은 음식"
+              maxLength={30}
+              className="cm-input !py-2.5 pl-9 pr-9 text-[13.5px]"
+            />
+            {dishInput && (
+              <button
+                type="button"
+                onClick={() => setDishInput('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1 text-[#B4AA9D] hover:bg-[#F6F0E7]"
+                aria-label="입력 지우기"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={!dishInput.trim() || loading || ingredients.length === 0}
+            className="cm-btn cm-primary h-[42px] shrink-0 px-3.5 text-[12.5px]"
+          >
+            {loading && activeDish ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ChefHat className="h-3.5 w-3.5" />
+            )}
+            레시피
+          </button>
+        </form>
+
+        <div className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto">
+          {QUICK_DISHES.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => {
+                setDishInput(name);
+                if (ingredients.length > 0 && !loading) onGenerate(name);
+              }}
+              className={`cm-chip ${dishInput === name ? '!border-[#1F6F5C] !text-[#1F6F5C]' : ''}`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <section className="flex items-center justify-between px-0.5">
         <div>
           <h1 className="text-[17px] font-black text-[#2B2622]">오늘 뭐 먹지?</h1>
@@ -157,7 +605,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         </div>
         <button
           type="button"
-          onClick={onGenerate}
+          onClick={() => onGenerate(activeDish || undefined)}
           disabled={ingredients.length === 0 || loading}
           className="cm-btn cm-primary h-9 px-3 text-[12px]"
         >
@@ -165,6 +613,38 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           {recipes ? '다시 추천' : '레시피 추천'}
         </button>
       </section>
+
+      {/* 먹고 싶은 음식 맞춤 결과 */}
+      {!loading && activeDish &&
+        (dishRecipe ? (
+          <DesiredDishCard
+            dish={dishRecipe}
+            isFavorite={favoriteTitles.has(dishRecipe.title)}
+            onAddToCart={onAddToCart}
+            onStartCooking={onStartCooking}
+            onToggleFavorite={onToggleFavorite}
+            onClear={() => {
+              setDishInput('');
+              onGenerate();
+            }}
+          />
+        ) : (
+          <div className="cm-card px-4 py-4 text-center">
+            <p className="text-[12.5px] font-extrabold text-[#2B2622]">
+              ‘{activeDish}’ 맞춤 레시피를 만들지 못했어요
+            </p>
+            <p className="mt-1 text-[11.5px] text-[#8B8176]">
+              음식 이름을 조금 더 알려주시거나 다시 시도해 주세요.
+            </p>
+            <button
+              type="button"
+              onClick={() => onGenerate(activeDish)}
+              className="cm-btn cm-ghost mt-2.5 h-9 px-3 text-[12px]"
+            >
+              다시 시도
+            </button>
+          </div>
+        ))}
 
       {ingredients.length === 0 ? (
         <div className="cm-card px-5 py-9 text-center">
@@ -188,7 +668,9 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             <div key={i} className="cm-card h-[168px] animate-pulse bg-white/70" />
           ))}
           <p className="text-center text-[11.5px] text-[#8B8176]">
-            AI가 임박한 재료부터 쓰는 순서로 고르고 있어요...
+            {activeDish
+              ? `‘${activeDish}’ 레시피를 냉장고 재료에 맞추고 있어요...`
+              : 'AI가 임박한 재료부터 쓰는 순서로 고르고 있어요...'}
           </p>
         </div>
       ) : !recipes ? (
@@ -204,7 +686,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           </p>
           <button
             type="button"
-            onClick={onGenerate}
+            onClick={() => onGenerate(activeDish || undefined)}
             className="cm-btn cm-primary mt-4 h-10 w-full max-w-[260px] text-[13px]"
           >
             <Sparkles className="h-4 w-4" />
@@ -502,6 +984,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                       ? '한 끼'
                       : recipe.recipeType === 'expansion'
                       ? '확장'
+                      : recipe.recipeType === 'dish'
+                      ? '맞춤'
                       : '내 레시피'}
                   </p>
                 </button>

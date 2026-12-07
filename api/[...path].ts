@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { buildDishRecipe, sanitizeDishRecipe } from '../src/utils/dishRecipes';
 
 /** Vercel Serverless Function: /api/* (health, analyze-fridge, generate-ingredient-image, tts) */
 /* eslint-disable */
@@ -195,6 +196,14 @@ function buildChefSystemInstruction(todayStr: string): string {
 2. 남은 식재료 레시피 (1개): 남은 실제 보유 재료들을 조합해 완전히 다른 스타일로 즐길 수 있는 추가 메인 요리. (alternativeRecipe)
 3. 확장 레시피 (2~3개): 현재 가진 재료에 1~2가지 식재료만 추가로 구매하면 만들 수 있는 메뉴들. (expansionRecipes)
 
+# ★ [먹고 싶은 음식 맞춤 레시피 규칙] (desiredDish가 주어졌을 때)
+1. 사용자가 먹고 싶다고 입력한 음식(desiredDish)의 정통 레시피를 recipes.dishRecipe에 반드시 작성하세요. 다른 임의의 냉장고 요리로 대체하지 마세요.
+2. 사용자의 실제 보유 재료를 최대한 활용하세요. 보유 재료는 usedFromFridge에 담고, 조리 단계에서도 실제로 그 재료를 쓰도록 쓰세요.
+3. 레시피에 필요한 재료 중 냉장고에 없지만 다른 보유 재료로 대신 쓸 수 있으면 substitutions에 { required: 원래 재료, use: 보유 재료, note: 설명 } 형태로 제안하세요. 예: required "햄", use "스팸", note "스팸으로 대체하면 짠맛이 강하니 간을 줄이세요".
+4. 보유 재료로도 대체할 수 없는 재료만 missingIngredientsToBuy에 넣으세요. 소금·설탕·간장·식용유·고춧가루·마늘 같은 기본 양념은 missingIngredientsToBuy에서 제외하세요.
+5. matchRate는 필수 재료 중 냉장고 재료(대체 포함)로 충족되는 비율(%)입니다.
+6. steps는 실제 조리 순서 4~6단계로, 보유 재료와 대체 재료 이름을 그대로 사용해 구체적으로 쓰세요.
+
 # Output Format (JSON 출력 규격)
 반드시 마크다운 코드 블록(\`\`\`json ... \`\`\`)을 사용하여 아래 구조의 완벽한 JSON 포맷으로만 응답하세요. 다른 부가적인 텍스트는 작성하지 마세요.
 
@@ -219,6 +228,20 @@ function buildChefSystemInstruction(todayStr: string): string {
       "title": "요리 제목",
       "ingredients": ["필요한 전체 재료 리스트"],
       "steps": ["조리 순서 1", "조리 순서 2", "조리 순서 3"]
+    },
+    "dishRecipe": {
+      "dishName": "사용자가 입력한 먹고 싶은 음식",
+      "title": "완성 요리 제목",
+      "intro": "냉장고 재료 몇 가지 활용 · 대체 몇 가지 · 부족 몇 가지",
+      "usedFromFridge": ["실제 보유 재료 중 사용한 것"],
+      "substitutions": [{ "required": "원래 필요한 재료", "use": "보유 중인 대체 재료", "note": "대체 시 주의점" }],
+      "missingIngredientsToBuy": ["정말 부족한 재료"],
+      "ingredients": ["조리용 전체 재료(대체 반영)"],
+      "steps": ["조리 순서 1", "조리 순서 2", "조리 순서 3"],
+      "estimatedTimeMinutes": 20,
+      "difficulty": "쉬움 또는 보통 또는 숙련",
+      "chefTip": "셰프 팁 한 줄",
+      "matchRate": 80
     },
     "expansionRecipes": [
       {
@@ -630,6 +653,35 @@ function generateSmartChefFallback(
   };
 }
 
+// '먹고 싶은 음식' 맞춤 레시피를 응답에 붙인다 (폴백·Gemini 공통)
+function attachDesiredDish(
+  data: any,
+  desiredDish: string | undefined,
+  inventory: FallbackIngredient[] | null | undefined
+) {
+  const wanted = typeof desiredDish === 'string' ? desiredDish.trim() : '';
+  if (!wanted || !data || !data.recipes) return data;
+  const dish = buildDishRecipe(wanted, (inventory || []) as any[]);
+  if (dish) data.recipes.dishRecipe = dish;
+  return data;
+}
+
+// Gemini가 만든 dishRecipe를 실제 재고와 대조하고, 없으면 스마트 셰프 엔진으로 채운다.
+function ensureDesiredDish(
+  data: any,
+  desiredDish: string | undefined,
+  inventory: FallbackIngredient[] | null | undefined
+) {
+  const wanted = typeof desiredDish === 'string' ? desiredDish.trim() : '';
+  if (!wanted || !data || !data.recipes) return data;
+  const sanitized = data.recipes.dishRecipe
+    ? sanitizeDishRecipe(data.recipes.dishRecipe, (inventory || []) as any[])
+    : null;
+  data.recipes.dishRecipe =
+    sanitized || buildDishRecipe(wanted, (inventory || []) as any[]);
+  return data;
+}
+
 // Helper to parse image input safely avoiding Gemini 400 base64 errors on SVGs
 function parseImagePayload(imageBase64?: string, mimeType?: string): {
   inlineData?: { mimeType: string; data: string };
@@ -693,8 +745,11 @@ function parseImagePayload(imageBase64?: string, mimeType?: string): {
 
 async function handleAnalyze(body: any, res: any) {
   try {
-    const { text, imageBase64, mimeType, mainIngredients, currentIngredients, mode } = body;
+    const { text, imageBase64, mimeType, mainIngredients, currentIngredients, mode, desiredDish } =
+      body;
     const isExtractMode = mode === 'extract';
+    const wantedDish =
+      !isExtractMode && typeof desiredDish === 'string' ? desiredDish.trim() : '';
     const todayStr = formatDateLocal(new Date());
 
     const inventoryList: FallbackIngredient[] | null =
@@ -707,6 +762,14 @@ async function handleAnalyze(body: any, res: any) {
     const mainDirective =
       Array.isArray(mainIngredients) && mainIngredients.length > 0
         ? `\n[★ 중요: 사용자가 지정한 메인 식재료: ${mainIngredients.join(', ')}]\n반드시 지정된 메인 식재료(${mainIngredients.join(', ')})를 주인공으로 삼아 맛있는 요리 레시피를 제안하세요.`
+        : '';
+
+    const dishDirective =
+      wantedDish && !isExtractMode
+        ? `\n\n[★ 사용자가 지금 먹고 싶어 하는 음식: "${wantedDish}" ★]
+- recipes.dishRecipe에 반드시 "${wantedDish}" 레시피를 작성하세요. 다른 음식으로 바꾸지 마세요.
+- 냉장고 보유 재료를 최대한 활용하고, 없는 재료는 보유 재료로 대체(substitutions)하거나 부족 재료(missingIngredientsToBuy)로 나누세요.
+- steps에는 실제 보유·대체 재료 이름을 넣어 4~6단계로 구체적으로 쓰세요.`
         : '';
 
     const extractDirective = isExtractMode
@@ -743,6 +806,7 @@ async function handleAnalyze(body: any, res: any) {
         inventoryList || undefined,
         isExtractMode ? 'extract' : 'recommend'
       );
+      attachDesiredDish(fallback, wantedDish, inventoryList);
       return sendJson(res, 200, { success: true, data: fallback });
     }
 
@@ -754,13 +818,13 @@ async function handleAnalyze(body: any, res: any) {
       });
       contents.push({
         text: `다음 냉장고 내부 또는 영수증 사진을 정밀 분석해주세요. 
-식재료 이름과 추정 유통기한/상태를 파악하고, 유통기한 임박 레시피, 남은 재료 대체 레시피, 확장 레시피 및 쇼핑 리스트를 도출하세요.${mainDirective}${extractDirective}${inventoryDirective}
+식재료 이름과 추정 유통기한/상태를 파악하고, 유통기한 임박 레시피, 남은 재료 대체 레시피, 확장 레시피 및 쇼핑 리스트를 도출하세요.${mainDirective}${dishDirective}${extractDirective}${inventoryDirective}
 사용자 추가 메모: ${combinedContext || '없음'}`,
       });
     } else {
       contents.push({
         text: `다음 냉장고 보관 식재료 텍스트(또는 음성 메모)를 정밀 분석해주세요:
-"${combinedContext || '냉장고 재료'}"${mainDirective}${extractDirective}${inventoryDirective}
+"${combinedContext || '냉장고 재료'}"${mainDirective}${dishDirective}${extractDirective}${inventoryDirective}
 
 식재료 이름, 수량, 유통기한(날짜 미입력 항목은 오늘 ${todayStr} 기준 품목별 예상 소비기한 자동 지정)을 파악하고, 3가지 핵심 레시피와 쇼핑 리스트를 도출하세요.`,
       });
@@ -797,6 +861,7 @@ async function handleAnalyze(body: any, res: any) {
       }
       if (parsed?.recipes && !isExtractMode) {
         parsed.recipes = sanitizeRecipesAgainstInventory(parsed.recipes, inventoryList);
+        ensureDesiredDish(parsed, wantedDish, inventoryList);
       }
     } catch (parseErr) {
       console.error('Failed to parse model JSON:', parseErr, outputText);
@@ -808,6 +873,7 @@ async function handleAnalyze(body: any, res: any) {
         isExtractMode ? 'extract' : 'recommend'
       );
     }
+    attachDesiredDish(parsed, wantedDish, inventoryList);
 
     return sendJson(res, 200, { success: true, data: parsed });
   } catch (err: any) {
@@ -820,6 +886,7 @@ async function handleAnalyze(body: any, res: any) {
       body?.currentIngredients,
       body?.mode === 'extract' ? 'extract' : 'recommend'
     );
+    attachDesiredDish(fallback, body?.desiredDish, body?.currentIngredients);
     return sendJson(res, 200, {
       success: true,
       data: fallback,

@@ -45,6 +45,30 @@ export interface ExpansionRecipe {
   estimatedTimeMinutes?: number;
 }
 
+export interface DishSubstitution {
+  required: string;
+  use: string;
+  note?: string;
+}
+
+/** 사용자가 입력한 '먹고 싶은 음식'에 맞춰 냉장고 재료로 만든 레시피 */
+export interface DishRecipe {
+  dishName: string;
+  title: string;
+  intro?: string;
+  usedFromFridge: string[];
+  substitutions: DishSubstitution[];
+  missingIngredientsToBuy: string[];
+  ingredients: string[];
+  steps: string[];
+  estimatedTimeMinutes?: number;
+  difficulty?: '쉬움' | '보통' | '숙련';
+  chefTip?: string;
+  matchRate?: number;
+  usedExpiringIngredients?: string[];
+  source?: 'gemini' | 'smart-chef';
+}
+
 export interface ShoppingListItem {
   id: string;
   userId?: string;
@@ -59,7 +83,7 @@ export interface FavoriteRecipe {
   id: string;
   userId: string;
   title: string;
-  recipeType: 'urgent' | 'alternative' | 'expansion' | 'custom';
+  recipeType: 'urgent' | 'alternative' | 'expansion' | 'dish' | 'custom';
   ingredients: string[];
   steps: string[];
   usedExpiringIngredients?: string[];
@@ -77,6 +101,7 @@ export interface FridgeAssistantData {
     urgentRecipe: UrgentRecipe;
     alternativeRecipe: AlternativeRecipe;
     expansionRecipes: ExpansionRecipe[];
+    dishRecipe?: DishRecipe | null;
   };
   shoppingList: ShoppingListItem[];
 }

@@ -358,6 +358,42 @@ export function normalizeFridgeResponse(
     estimatedTimeMinutes: 25,
   }));
 
+  // '먹고 싶은 음식' 맞춤 레시피 (있을 때만)
+  let dishRecipe: FridgeAssistantData['recipes']['dishRecipe'] = null;
+  const rawDish = raw?.recipes?.dishRecipe;
+  if (rawDish && Array.isArray(rawDish.steps) && rawDish.steps.length > 0) {
+    const toStringArray = (value: any): string[] =>
+      Array.isArray(value) ? value.map((v: any) => String(v).trim()).filter(Boolean) : [];
+    dishRecipe = {
+      dishName: String(rawDish.dishName || rawDish.title || '').trim(),
+      title: String(rawDish.title || rawDish.dishName || '').trim(),
+      intro: rawDish.intro ? String(rawDish.intro) : undefined,
+      usedFromFridge: toStringArray(rawDish.usedFromFridge),
+      substitutions: (Array.isArray(rawDish.substitutions) ? rawDish.substitutions : [])
+        .map((sub: any) => ({
+          required: String(sub?.required || '').trim(),
+          use: String(sub?.use || '').trim(),
+          note: sub?.note ? String(sub.note) : undefined,
+        }))
+        .filter((sub: any) => sub.required && sub.use),
+      missingIngredientsToBuy: toStringArray(rawDish.missingIngredientsToBuy),
+      ingredients: toStringArray(rawDish.ingredients),
+      steps: toStringArray(rawDish.steps),
+      estimatedTimeMinutes: Number(rawDish.estimatedTimeMinutes) > 0
+        ? Number(rawDish.estimatedTimeMinutes)
+        : 20,
+      difficulty: ['쉬움', '보통', '숙련'].includes(String(rawDish.difficulty))
+        ? (String(rawDish.difficulty) as '쉬움' | '보통' | '숙련')
+        : '쉬움',
+      chefTip: rawDish.chefTip ? String(rawDish.chefTip) : undefined,
+      matchRate: Number.isFinite(Number(rawDish.matchRate))
+        ? Math.max(0, Math.min(100, Math.round(Number(rawDish.matchRate))))
+        : undefined,
+      usedExpiringIngredients: toStringArray(rawDish.usedExpiringIngredients),
+      source: rawDish.source === 'gemini' ? 'gemini' : 'smart-chef',
+    };
+  }
+
   const rawShopping = Array.isArray(raw?.shoppingList) ? raw.shoppingList : [];
   const shoppingList: ShoppingListItem[] = rawShopping.map((shop: any, index: number) => {
     const item = String(shop?.item || `식재료 ${index + 1}`).trim();
@@ -376,6 +412,7 @@ export function normalizeFridgeResponse(
       urgentRecipe,
       alternativeRecipe,
       expansionRecipes,
+      dishRecipe,
     },
     shoppingList,
   };

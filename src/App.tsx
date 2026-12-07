@@ -81,6 +81,8 @@ export default function App() {
 
   const [recipes, setRecipes] = useState<RecipesBundle | null>(null);
   const [generating, setGenerating] = useState(false);
+  /** 사용자가 입력해 지금 화면에 띄워 둔 '먹고 싶은 음식' */
+  const [desiredDish, setDesiredDish] = useState('');
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [addPrefill, setAddPrefill] = useState<string>('');
@@ -277,13 +279,15 @@ export default function App() {
   };
 
   /* ---------- 레시피 ---------- */
-  const handleGenerateRecipes = async () => {
+  const handleGenerateRecipes = async (dish?: string) => {
     if (ingredients.length === 0) {
       showToast('먼저 냉장고에 재료를 넣어주세요');
       setTab('home');
       return;
     }
+    const wantedDish = typeof dish === 'string' ? dish.trim() : '';
     setTab('recipes');
+    setDesiredDish(wantedDish);
     setGenerating(true);
     const ingredientText = ingredients
       .map((i) => `${i.name} (${i.quantity || '1개'}, 유통기한: ${i.expiryDate})`)
@@ -295,6 +299,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: ingredientText,
+          desiredDish: wantedDish || undefined,
           currentIngredients: ingredients.map((i) => ({
             name: i.name,
             quantity: i.quantity,
@@ -316,7 +321,7 @@ export default function App() {
       }
     } catch (err) {
       console.warn('AI recipe fallback:', err);
-      setRecipes(buildLocalRecipes(ingredients));
+      setRecipes(buildLocalRecipes(ingredients, wantedDish));
       showToast('AI 연결이 원활하지 않아 기본 레시피로 보여드려요');
     } finally {
       setGenerating(false);
@@ -564,6 +569,7 @@ export default function App() {
             loading={generating}
             favorites={favorites}
             onGenerate={handleGenerateRecipes}
+            activeDish={desiredDish}
             onToggleFavorite={handleToggleFavorite}
             onDeleteFavorite={handleDeleteFavorite}
             onAddToCart={handleAddManyToCart}
