@@ -32,19 +32,32 @@ export interface LocalRecipesBundle {
   mealKitPair?: MealKitPairing | null;
 }
 
+/** 조미료·양념은 '구출 레시피' 주인공으로 쓰지 않는다 */
+const SEASONING_PATTERN =
+  /^(소금|설탕|간장|진간장|국간장|참기름|들기름|식용유|올리브유|고춧가루|후추|후춧가루|통깨|깨소금|물|고추장|된장|초고추장|굴소스|맛술|미림|올리고당|물엿|식초|전분|밀가루|부침가루|버터|마늘|다진\s*마늘|다진마늘|대파|쪽파|청양고추|홍고추)$/;
+
+function isSeasoning(name: string): boolean {
+  return SEASONING_PATTERN.test(name.replace(/\s+/g, ' ').trim());
+}
+
 /** AI 응답이 없을 때도 화면이 비지 않도록, 보유 재료만으로 기본 레시피를 만든다. */
 export function buildLocalRecipes(
   ingredients: ParsedIngredient[],
   desiredDish?: string,
-  pairingOffset = 0
+  pairingOffset = 0,
+  variation = 0
 ): LocalRecipesBundle {
   const sorted = [...ingredients].sort((a, b) => {
     const rank = (s: string) => (s === 'expired' ? 0 : s === 'warning' ? 1 : 2);
     return rank(calculateIngredientFreshness(a).status) - rank(calculateIngredientFreshness(b).status);
   });
 
-  const hero = sorted[0];
-  const second = sorted[1];
+  // '다시 추천'을 누를 때마다 주인공 재료를 한 칸씩 돌려 다른 레시피가 나오게 한다.
+  const usable = sorted.filter((item) => item.name && !isSeasoning(item.name));
+  const pool = usable.length > 0 ? usable : sorted;
+  const turn = Math.abs(Math.trunc(variation)) % Math.max(1, pool.length);
+  const hero = pool[turn];
+  const second = pool[(turn + 1) % pool.length];
   const heroName = hero?.name || '달걀';
   const secondName = second?.name || '대파';
   const heroQty = hero?.quantity || '1개';

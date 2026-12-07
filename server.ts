@@ -318,13 +318,51 @@ function ensureParsedIngredientsHaveExpiry(items: any[]): any[] {
   });
 }
 
+/** 양념·향신 채소는 '구출 레시피' 주인공으로 쓰지 않는다 */
+const HERO_EXCLUDE_PATTERN =
+  /^(소금|설탕|간장|진간장|국간장|참기름|들기름|식용유|올리브유|올리브오일|고춧가루|후추|후춧가루|통깨|깨소금|물|고추장|초고추장|된장|굴소스|맛술|미림|올리고당|물엿|식초|전분|밀가루|부침가루|버터|마늘|다진\s?마늘|대파|쪽파|청양고추|홍고추)$/;
+
+function isHeroIngredient(name?: string): boolean {
+  const cleaned = (name || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return false;
+  return !HERO_EXCLUDE_PATTERN.test(cleaned);
+}
+
+function isExpiringStatus(status?: string): boolean {
+  return status === 'expired' || status === 'warning';
+}
+
+/** '다시 추천'을 누를 때마다 주인공 재료를 한 칸씩 돌린다. */
+function pickHeroByTurn(
+  inventory: FallbackIngredient[],
+  variation: number,
+  excludeTitles: string[]
+): FallbackIngredient {
+  const pool = inventory.filter((i) => isHeroIngredient(i.name));
+  const candidates = pool.length > 0 ? pool : inventory;
+  const ordered = [...candidates].sort(
+    (a, b) => Number(!isExpiringStatus(a.status)) - Number(!isExpiringStatus(b.status))
+  );
+  const start = Math.abs(Math.trunc(variation)) % Math.max(1, ordered.length);
+  for (let k = 0; k < ordered.length; k += 1) {
+    const candidate = ordered[(start + k) % ordered.length];
+    const seen = excludeTitles.some(
+      (title) => typeof title === 'string' && title.includes(`[${candidate.name}]`)
+    );
+    if (!seen) return candidate;
+  }
+  return ordered[start];
+}
+
 // Smart fallback generator that strictly respects actual inventory ingredients without hallucination
 function generateSmartChefFallback(
   textPrompt?: string,
   extraContext?: string,
   mainIngredients?: string[],
   currentIngredients?: FallbackIngredient[],
-  mode?: 'extract' | 'recommend'
+  mode?: 'extract' | 'recommend',
+  variation = 0,
+  excludeTitles: string[] = []
 ) {
   const combined = [textPrompt, extraContext].filter(Boolean).join(' ');
   const now = new Date();
@@ -378,8 +416,7 @@ function generateSmartChefFallback(
       inventory.unshift(hero);
     }
   } else if (inventory.length > 0) {
-    const urgentCandidate = inventory.find((i) => i.status === 'expired' || i.status === 'warning');
-    hero = urgentCandidate || inventory[0];
+    hero = pickHeroByTurn(inventory, variation, excludeTitles);
   } else {
     // True empty fallback (only when no input at all)
     hero = { name: '달걀', quantity: '2알', expiryDate: addDaysToDate(14, now), status: 'fresh' };
@@ -389,8 +426,12 @@ function generateSmartChefFallback(
     ];
   }
 
-  const secondaryItems = inventory.filter((i) => i.name !== hero.name);
-  const sec1 = secondaryItems[0] || { name: '대파', quantity: '송송 썬 것' };
+  const turn = Math.abs(Math.trunc(variation));
+  const secondaryItems = inventory.filter((i) => i.name !== hero.name && isHeroIngredient(i.name));
+  const secPool = secondaryItems.length > 0 ? secondaryItems : inventory.filter((i) => i.name !== hero.name);
+  const sec1 = secPool.length > 0
+    ? secPool[turn % secPool.length]
+    : { name: '대파', quantity: '송송 썬 것' };
 
   // 3. Construct tailor-made recipe titles according to food characteristics
   const heroName = hero.name;
@@ -400,7 +441,9 @@ function generateSmartChefFallback(
   const isEgg = /계란|달걀/i.test(heroName);
   const isMushroom = /버섯|팽이|표고|새송이/i.test(heroName);
 
-  let urgentTitle = `기한 임박 [${heroName}] 구출! 셰프 특제 감칠맛 볶음`;
+  const heroIsExpiring = isExpiringStatus(hero.status);
+  const heroTag = heroIsExpiring ? '기한 임박' : '오늘의 추천';
+  let urgentTitle = `${heroTag} [${heroName}] 구출! 셰프 특제 감칠맛 볶음`;
   let urgentSteps = [
     `달군 팬에 식용유 1스푼을 두르고 ${sec1.name}을(를) 중약불에서 1분간 볶아 향긋한 기름을 냅니다.`,
     `손질한 ${heroName}을(를) 넣고 센 불에서 2~3분간 노릇하게 볶아 본연의 풍미를 끌어올립니다.`,
@@ -409,7 +452,7 @@ function generateSmartChefFallback(
   ];
 
   if (isMeatOrProtein) {
-    urgentTitle = `골든타임 [${heroName}] 구출! 고소한 [${heroName}] 파기름 볶음 & 구이`;
+    urgentTitle = `${heroTag} [${heroName}] 구출! 고소한 [${heroName}] 파기름 볶음 & 구이`;
     urgentSteps = [
       `팬을 달군 후 손질한 ${heroName}을(를) 중불에 올려 노릇하게 기름이 배어 나올 때까지 3분간 굽습니다.`,
       `${sec1.name}과(와) 다진 마늘 1스푼을 넣고 고기 기름에 달달 볶아 감칠맛을 배가시킵니다.`,
@@ -417,7 +460,7 @@ function generateSmartChefFallback(
       `노릇하고 바삭하게 구워진 ${heroName}에 참기름을 살짝 둘러 따뜻하게 완성합니다.`,
     ];
   } else if (isTofu) {
-    urgentTitle = `기한 임박 [${heroName}] 구출! 칼칼 밥도둑 [${heroName}] 조림 & 짜글이`;
+    urgentTitle = `${heroTag} [${heroName}] 구출! 칼칼 밥도둑 [${heroName}] 조림 & 짜글이`;
     urgentSteps = [
       `냄비에 ${heroName}을(를) 도톰하게 썰어 바닥에 정갈하게 깔아줍니다.`,
       `위에 ${sec1.name}을(를) 얹고 고춧가루 1.5스푼, 간장 2스푼, 다진마늘 1스푼, 물 200ml를 부어줍니다.`,
@@ -425,7 +468,7 @@ function generateSmartChefFallback(
       `마지막에 참기름과 통깨를 얹어 밥 위에 쓱쓱 비벼 먹기 좋은 짜글이로 완성합니다.`,
     ];
   } else if (isKimchiOrSide) {
-    urgentTitle = `남은 [${heroName}]의 화려한 변신! 매콤 고소한 셰프풍 볶음밥`;
+    urgentTitle = `${heroTag} [${heroName}] 구출! 매콤 고소한 셰프풍 볶음밥`;
     urgentSteps = [
       `팬에 식용유 2스푼을 두르고 송송 썬 ${sec1.name}을(를) 볶아 향긋한 파기름을 만듭니다.`,
       `먹기 좋게 자른 ${heroName}을(를) 넣고 센 불에서 2~3분간 달달 볶아 깊은 감칠맛을 냅니다.`,
@@ -433,7 +476,7 @@ function generateSmartChefFallback(
       `진간장 0.5스푼으로 팬 가장자리 불맛을 낸 뒤 참기름과 김가루를 둘러 완성합니다.`,
     ];
   } else if (isEgg) {
-    urgentTitle = `기한 임박 [${heroName}] 구출! 포슬포슬 부드러운 영양 달걀 요리`;
+    urgentTitle = `${heroTag} [${heroName}] 구출! 포슬포슬 부드러운 영양 달걀 요리`;
     urgentSteps = [
       `볼에 ${heroName}을(를) 깨뜨려 넣고 소금 한 꼬집, 참기름 0.5스푼을 넣어 부드럽게 풀어줍니다.`,
       `송송 썬 ${sec1.name}을(를) 계란물에 섞어 알록달록한 식감을 더합니다.`,
@@ -441,7 +484,7 @@ function generateSmartChefFallback(
       `촉촉하고 부드럽게 익었을 때 불을 끄고 잔열로 완성하여 그릇에 담아냅니다.`,
     ];
   } else if (isMushroom) {
-    urgentTitle = `기한 임박 [${heroName}] 구출! 쫄깃 버터 갈릭 [${heroName}] 볶음`;
+    urgentTitle = `${heroTag} [${heroName}] 구출! 쫄깃 버터 갈릭 [${heroName}] 볶음`;
     urgentSteps = [
       `손질한 ${heroName}의 밑동을 정리하고 먹기 좋은 크기로 가볍게 찢어 준비합니다.`,
       `팬에 버터 1조각(또는 식용유)과 다진 마늘 1스푼을 중약불에서 볶아 풍미를 냅니다.`,
@@ -458,7 +501,7 @@ function generateSmartChefFallback(
   // 4. Assemble recipes data
   const urgentRecipe = {
     title: urgentTitle,
-    usedExpiringIngredients: [heroName],
+    usedExpiringIngredients: heroIsExpiring ? [heroName] : [],
     ingredients: [
       formatIngLabel(heroName, hero.quantity || '1~2인분'),
       formatIngLabel(sec1.name, sec1.quantity || '약간'),
@@ -469,7 +512,7 @@ function generateSmartChefFallback(
     difficulty: '쉬움' as const,
   };
 
-  const altHero = secondaryItems.length > 0 ? secondaryItems[0].name : heroName;
+  const altHero = secPool.length > 0 ? secPool[(turn + 1) % secPool.length].name : heroName;
   const alternativeRecipe = {
     title: `[초간단 한그릇] 든든한 [${altHero}] 덮밥 & 한 끼 요리`,
     ingredients: [
@@ -638,8 +681,12 @@ function parseImagePayload(imageBase64?: string, mimeType?: string): {
 // API: Analyze Fridge (Text or Image)
 app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
   try {
-    const { text, imageBase64, mimeType, mainIngredients, currentIngredients, mode, desiredDish, pairingOffset } =
+    const { text, imageBase64, mimeType, mainIngredients, currentIngredients, mode, desiredDish, pairingOffset, variation, excludeTitles } =
       req.body;
+    const recipeVariation = Number(variation) || 0;
+    const avoidTitles: string[] = Array.isArray(excludeTitles)
+      ? excludeTitles.filter((t: any) => typeof t === 'string').slice(0, 24)
+      : [];
     const isExtractMode = mode === 'extract';
     const wantedDish =
       !isExtractMode && typeof desiredDish === 'string' ? desiredDish.trim() : '';
@@ -698,7 +745,9 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
         parsedImage.extractedText,
         mainIngredients,
         inventoryList || undefined,
-        isExtractMode ? 'extract' : 'recommend'
+        isExtractMode ? 'extract' : 'recommend',
+        recipeVariation,
+        avoidTitles
       );
       attachDesiredDish(fallback, wantedDish, inventoryList);
       attachMealKitPairing(fallback, inventoryList, Number(pairingOffset) || 0);
@@ -765,7 +814,9 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
         parsedImage.extractedText,
         mainIngredients,
         inventoryList || undefined,
-        isExtractMode ? 'extract' : 'recommend'
+        isExtractMode ? 'extract' : 'recommend',
+        recipeVariation,
+        avoidTitles
       );
     }
     attachDesiredDish(parsed, wantedDish, inventoryList);
@@ -780,7 +831,11 @@ app.post('/api/analyze-fridge', async (req: Request, res: Response) => {
       parsedImage.extractedText,
       req.body?.mainIngredients,
       req.body?.currentIngredients,
-      req.body?.mode === 'extract' ? 'extract' : 'recommend'
+      req.body?.mode === 'extract' ? 'extract' : 'recommend',
+      Number(req.body?.variation) || 0,
+      Array.isArray(req.body?.excludeTitles)
+        ? req.body.excludeTitles.filter((t: any) => typeof t === 'string').slice(0, 24)
+        : []
     );
     attachDesiredDish(fallback, req.body?.desiredDish, req.body?.currentIngredients);
     attachMealKitPairing(

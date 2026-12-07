@@ -86,6 +86,10 @@ export default function App() {
   const [desiredDish, setDesiredDish] = useState('');
   /** 추천을 돌릴 때마다 1씩 늘려 밀키트·곁들임 조합을 돌려 보여 준다 */
   const pairingTurnRef = React.useRef(0);
+  /** '다시 추천'을 누를 때마다 1씩 올라가며, 서버·로컬 폴백의 레시피 후보를 돌린다 */
+  const variationRef = React.useRef(0);
+  /** 방금 전에 보여 준 레시피 제목 — 같은 조합이 또 나오지 않게 서버에 넘긴다 */
+  const seenTitlesRef = React.useRef<string[]>([]);
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [addPrefill, setAddPrefill] = useState<string>('');
@@ -299,6 +303,25 @@ export default function App() {
   };
 
   /* ---------- 레시피 ---------- */
+  /** 이번에 보여 준 레시피 제목을 기억해, 다음 '다시 추천'에서 같은 조합을 피한다 */
+  const rememberRecipeTitles = (bundle: RecipesBundle) => {
+    const titles = [
+      bundle.urgentRecipe?.title,
+      bundle.alternativeRecipe?.title,
+      ...(bundle.expansionRecipes || []).map((r) => r.title),
+    ].filter((t): t is string => typeof t === 'string' && t.length > 0);
+    if (titles.length === 0) return;
+    seenTitlesRef.current = Array.from(new Set([...seenTitlesRef.current, ...titles])).slice(-32);
+  };
+
+  /** '먹고 싶은 음식' 입력을 지우면 맞춤 레시피 카드도 함께 내린다 */
+  const handleClearDesiredDish = () => {
+    setDesiredDish('');
+    setRecipes((prev) =>
+      prev && prev.dishRecipe ? { ...prev, dishRecipe: null } : prev
+    );
+  };
+
   const handleGenerateRecipes = async (dish?: string) => {
     if (ingredients.length === 0) {
       showToast('먼저 냉장고에 재료를 넣어주세요');
@@ -311,6 +334,8 @@ export default function App() {
     setGenerating(true);
     pairingTurnRef.current += 1;
     const pairingOffset = pairingTurnRef.current;
+    const variation = variationRef.current;
+    variationRef.current += 1;
     const ingredientText = ingredients
       .map((i) => `${i.name} (${i.quantity || '1개'}, 유통기한: ${i.expiryDate})`)
       .join(', ');
@@ -323,6 +348,8 @@ export default function App() {
           text: ingredientText,
           desiredDish: wantedDish || undefined,
           pairingOffset,
+          variation,
+          excludeTitles: seenTitlesRef.current.slice(-16),
           currentIngredients: ingredients.map((i) => ({
             name: i.name,
             quantity: i.quantity,
@@ -339,12 +366,15 @@ export default function App() {
       const normalized = normalizeFridgeResponse(json?.data || {});
       if (json?.data?.recipes) {
         setRecipes(normalized.recipes);
+        rememberRecipeTitles(normalized.recipes);
       } else {
         throw new Error('no-recipes');
       }
     } catch (err) {
       console.warn('AI recipe fallback:', err);
-      setRecipes(buildLocalRecipes(ingredients, wantedDish, pairingOffset));
+      const local = buildLocalRecipes(ingredients, wantedDish, pairingOffset, variation);
+      setRecipes(local);
+      rememberRecipeTitles(local);
       showToast('AI 연결이 원활하지 않아 기본 레시피로 보여드려요');
     } finally {
       setGenerating(false);
@@ -594,6 +624,7 @@ export default function App() {
             favorites={favorites}
             onGenerate={handleGenerateRecipes}
             activeDish={desiredDish}
+            onClearDish={handleClearDesiredDish}
             onToggleFavorite={handleToggleFavorite}
             onDeleteFavorite={handleDeleteFavorite}
             onAddToCart={handleAddManyToCart}
