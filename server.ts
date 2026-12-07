@@ -2,7 +2,6 @@ import express, { Request, Response } from 'express';
 import http from 'http';
 import dotenv from 'dotenv';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import {
   addDaysToDate,
@@ -12,8 +11,8 @@ import {
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// 정적 파일 서빙용 기준 경로 (서버리스에서는 사용하지 않는다)
+const __dirname = process.cwd();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
