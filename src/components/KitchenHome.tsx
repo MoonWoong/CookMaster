@@ -1,7 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { ChefHat, Plus, Search, Sparkles, Sparkle, Trash2, Refrigerator } from 'lucide-react';
+import { ChefHat, Plus, Search, Sparkles, Sparkle, Trash2, Refrigerator, ChevronRight } from 'lucide-react';
 import { ParsedIngredient, ShoppingListItem } from '../types/fridge';
 import { calculateIngredientFreshness } from '../utils/recipeLogic';
+import {
+  CATEGORY_ICON,
+  CATEGORY_LABEL,
+  CATEGORY_ORDER,
+  INGREDIENT_CATEGORIES,
+  IngredientCategoryKey,
+  getIngredientCategoryKey,
+  isNoExpiryStorage,
+} from '../utils/ingredientIcons';
 import { IngredientCard } from './IngredientCard';
 import { ExpiryEditSheet } from './ExpiryEditSheet';
 
@@ -22,7 +31,8 @@ interface KitchenHomeProps {
 }
 
 type SortKey = 'urgency' | 'recent' | 'name';
-type FilterKey = 'all' | 'urgent' | 'expired' | 'fresh';
+type StatusFilter = 'any' | 'warning' | 'expired';
+type CategoryFilter = 'all' | IngredientCategoryKey;
 
 const STORAGE_TIPS = [
   '대파는 뿌리를 살짝 남겨 키친타월로 감싸 두면 일주일이 넘게 갑니다.',
@@ -50,7 +60,8 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('urgency');
-  const [filter, setFilter] = useState<FilterKey>('all');
+  const [status, setStatus] = useState<StatusFilter>('any');
+  const [category, setCategory] = useState<CategoryFilter>('all');
   const [expiryTarget, setExpiryTarget] = useState<ParsedIngredient | null>(null);
 
   const decorated = useMemo(
@@ -58,37 +69,64 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
       ingredients.map((item) => ({
         item,
         freshness: calculateIngredientFreshness(item),
+        categoryKey: getIngredientCategoryKey(item.name, {
+          frozen: isNoExpiryStorage(item.expiryDate),
+          sideDish: item.itemType === 'side_dish',
+        }),
       })),
     [ingredients]
   );
 
   const expired = decorated.filter((d) => d.freshness.status === 'expired');
   const warning = decorated.filter((d) => d.freshness.status === 'warning');
-  const fresh = decorated.filter((d) => d.freshness.status === 'fresh');
 
-  const visible = useMemo(() => {
+  /** 카테고리별 품목 수 (칩 배지용) */
+  const categoryCounts = useMemo(() => {
+    const counts = {} as Record<IngredientCategoryKey, number>;
+    for (const key of CATEGORY_ORDER) counts[key] = 0;
+    for (const d of decorated) counts[d.categoryKey] += 1;
+    return counts;
+  }, [decorated]);
+
+  const matched = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    let list = decorated.filter(({ item, freshness }) => {
+    return decorated.filter(({ item, freshness }) => {
       if (keyword && !item.name.toLowerCase().includes(keyword)) return false;
-      if (filter === 'urgent') return freshness.status === 'warning';
-      if (filter === 'expired') return freshness.status === 'expired';
-      if (filter === 'fresh') return freshness.status === 'fresh';
+      if (status === 'warning') return freshness.status === 'warning';
+      if (status === 'expired') return freshness.status === 'expired';
       return true;
     });
+  }, [decorated, search, status]);
 
-    list = [...list].sort((a, b) => {
-      if (sortKey === 'name') return a.item.name.localeCompare(b.item.name, 'ko');
-      if (sortKey === 'recent') {
-        return (b.item.createdAt || '').localeCompare(a.item.createdAt || '');
-      }
-      // 임박순: 기한 지남 -> D-day 오름차순
-      const rank = (s: string) => (s === 'expired' ? 0 : s === 'warning' ? 1 : 2);
-      const diff = rank(a.freshness.status) - rank(b.freshness.status);
-      if (diff !== 0) return diff;
-      return a.freshness.label.localeCompare(b.freshness.label, 'ko', { numeric: true });
-    });
-    return list;
-  }, [decorated, search, sortKey, filter]);
+  /** 카테고리별 그룹 (전체 보기에서 섹션으로) */
+  const groups = useMemo(() => {
+    const sortItems = (list: typeof decorated) =>
+      [...list].sort((a, b) => {
+        if (sortKey === 'name') return a.item.name.localeCompare(b.item.name, 'ko');
+        if (sortKey === 'recent') {
+          return (b.item.createdAt || '').localeCompare(a.item.createdAt || '');
+        }
+        // 임박순: 기한 지남 -> D-day 오름차순
+        const rank = (s: string) => (s === 'expired' ? 0 : s === 'warning' ? 1 : 2);
+        const diff = rank(a.freshness.status) - rank(b.freshness.status);
+        if (diff !== 0) return diff;
+        return a.freshness.label.localeCompare(b.freshness.label, 'ko', { numeric: true });
+      });
+
+    const visible = category === 'all' ? matched : matched.filter((d) => d.categoryKey === category);
+    const keys = category === 'all' ? CATEGORY_ORDER : [category];
+
+    return keys
+      .map((key) => ({
+        key,
+        label: CATEGORY_LABEL[key],
+        icon: CATEGORY_ICON[key],
+        items: sortItems(visible.filter((d) => d.categoryKey === key)),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [matched, category, sortKey]);
+
+  const visibleCount = useMemo(() => groups.reduce((sum, g) => sum + g.items.length, 0), [groups]);
 
   const cartNames = useMemo(
     () => new Set(cartItems.map((c) => c.item.replace(/\s+/g, '').toLowerCase())),
@@ -116,6 +154,23 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
       : '임박한 재료부터 쓰는 레시피를 AI가 골라드려요.';
 
   const tip = STORAGE_TIPS[(today.getDate() + today.getMonth()) % STORAGE_TIPS.length];
+
+  const renderGrid = (list: typeof decorated) => (
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+      {list.map(({ item }) => (
+        <IngredientCard
+          key={item.id}
+          item={item}
+          cartHas={cartNames.has(item.name.replace(/\s+/g, '').toLowerCase())}
+          onAdjust={onAdjustQuantity}
+          onConsume={onConsume}
+          onDelete={onDelete}
+          onAddToCart={onAddToCart}
+          onEditExpiry={setExpiryTarget}
+        />
+      ))}
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -221,26 +276,67 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
           </select>
         </div>
 
-        <div className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto pb-0.5">
-          {(
-            [
-              { key: 'all', label: `전체 ${ingredients.length}` },
-              { key: 'urgent', label: `임박 ${warningCount}` },
-              { key: 'expired', label: `기한 지남 ${expiredCount}` },
-              { key: 'fresh', label: `신선 ${fresh.length}` },
-            ] as { key: FilterKey; label: string }[]
-          ).map((f) => (
+        {/* 카테고리 필터 칩 */}
+        <div className="no-scrollbar -mx-0.5 mt-2.5 flex gap-1.5 overflow-x-auto px-0.5 pb-1">
+          <button
+            type="button"
+            className="cm-chip shrink-0"
+            data-active={category === 'all'}
+            onClick={() => setCategory('all')}
+          >
+            전체
+            <span className="text-[10px] font-bold opacity-60">{ingredients.length}</span>
+          </button>
+          {INGREDIENT_CATEGORIES.map((c) => (
             <button
-              key={f.key}
+              key={c.key}
               type="button"
-              className="cm-chip"
-              data-active={filter === f.key}
-              onClick={() => setFilter(f.key)}
+              className="cm-chip shrink-0"
+              data-active={category === c.key}
+              onClick={() => setCategory(category === c.key ? 'all' : c.key)}
             >
-              {f.label}
+              <span className="text-[11px] leading-none">{c.icon}</span>
+              {c.short}
+              <span className="text-[10px] font-bold opacity-60">{categoryCounts[c.key]}</span>
             </button>
           ))}
         </div>
+
+        {/* 상태 필터 (임박 · 기한 지남) */}
+        {(warningCount > 0 || expiredCount > 0) && (
+          <div className="no-scrollbar mt-1 flex gap-1.5 overflow-x-auto pb-0.5">
+            {warningCount > 0 && (
+              <button
+                type="button"
+                className="cm-chip shrink-0 !text-[10.5px]"
+                data-active={status === 'warning'}
+                onClick={() => setStatus(status === 'warning' ? 'any' : 'warning')}
+                title="임박 재료만 보기"
+              >
+                ⏰ 임박 {warningCount}
+              </button>
+            )}
+            {expiredCount > 0 && (
+              <button
+                type="button"
+                className="cm-chip shrink-0 !text-[10.5px]"
+                data-active={status === 'expired'}
+                onClick={() => setStatus(status === 'expired' ? 'any' : 'expired')}
+                title="기한 지난 재료만 보기"
+              >
+                🥲 기한 지남 {expiredCount}
+              </button>
+            )}
+            <button
+              type="button"
+              className="cm-chip shrink-0 !text-[10.5px]"
+              data-active={status === 'any'}
+              onClick={() => setStatus('any')}
+            >
+              전체
+            </button>
+          </div>
+        )}
 
         <div className="mt-3">
           {loading ? (
@@ -269,24 +365,55 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
                 재료 추가하기
               </button>
             </div>
-          ) : visible.length === 0 ? (
+          ) : visibleCount === 0 ? (
             <div className="cm-card px-5 py-8 text-center text-[12.5px] text-[#8B8176]">
               조건에 맞는 재료가 없어요.
             </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
-              {visible.map(({ item }) => (
-                <IngredientCard
-                  key={item.id}
-                  item={item}
-                  cartHas={cartNames.has(item.name.replace(/\s+/g, '').toLowerCase())}
-                  onAdjust={onAdjustQuantity}
-                  onConsume={onConsume}
-                  onDelete={onDelete}
-                  onAddToCart={onAddToCart}
-                  onEditExpiry={setExpiryTarget}
-                />
+          ) : category === 'all' ? (
+            <div className="space-y-4">
+              {groups.map((g) => (
+                <div key={g.key}>
+                  <div className="mb-1.5 flex items-center justify-between px-0.5">
+                    <h3 className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#2B2622]">
+                      <span className="text-[13px] leading-none" aria-hidden>
+                        {g.icon}
+                      </span>
+                      {g.label}
+                      <span className="text-[10.5px] font-bold text-[#B4AA9D]">{g.items.length}</span>
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setCategory(g.key)}
+                      className="flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10.5px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
+                    >
+                      모아보기
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {renderGrid(g.items)}
+                </div>
               ))}
+            </div>
+          ) : (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between px-0.5">
+                <h3 className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#2B2622]">
+                  <span className="text-[13px] leading-none" aria-hidden>
+                    {groups[0]?.icon}
+                  </span>
+                  {groups[0]?.label}
+                  <span className="text-[10.5px] font-bold text-[#B4AA9D]">{visibleCount}</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setCategory('all')}
+                  className="flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10.5px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
+                >
+                  전체 보기
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+              {renderGrid(groups[0].items)}
             </div>
           )}
         </div>

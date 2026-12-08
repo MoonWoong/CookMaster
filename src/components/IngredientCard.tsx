@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Minus, Plus, ShoppingBasket, Trash2, Check, Pencil } from 'lucide-react';
 import { ParsedIngredient } from '../types/fridge';
 import { calculateIngredientFreshness } from '../utils/recipeLogic';
-import { getRecognizableIcon } from '../utils/ingredientIcons';
+import { getRecognizableIcon, getIngredientCategoryKey, CATEGORY_SHORT, isNoExpiryStorage } from '../utils/ingredientIcons';
 import { changeQuantity } from '../utils/quantity';
 
 interface IngredientCardProps {
@@ -26,6 +26,12 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
 }) => {
   const freshness = useMemo(() => calculateIngredientFreshness(item), [item.expiryDate, item.dateManageType, item.registeredDate, item.itemType]);
   const icon = getRecognizableIcon(item.name);
+  const categoryShort = CATEGORY_SHORT[
+    getIngredientCategoryKey(item.name, {
+      frozen: isNoExpiryStorage(item.expiryDate),
+      sideDish: item.itemType === 'side_dish',
+    })
+  ];
   const expired = freshness.status === 'expired';
   const warning = freshness.status === 'warning';
 
@@ -65,7 +71,7 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
       <div className="mt-2.5 min-w-0">
         <p className="truncate text-[14px] font-extrabold leading-tight text-[#2B2622]">{item.name}</p>
         <p className="mt-0.5 truncate text-[11.5px] font-medium text-[#8B8176]">
-          {item.itemType === 'side_dish' ? '반찬' : '식재료'}
+          {item.itemType === 'side_dish' ? `반찬 · ${categoryShort}` : categoryShort}
         </p>
       </div>
 

@@ -127,19 +127,80 @@ test('getRecognizableIcon distinguishes standard vs unknown ingredients for Imag
   assert.equal(tofu.recognized, true);
   assert.equal(tofu.icon, '🧊');
 
-  // Unindexed / rare ingredients that lack standard icon -> trigger Imagen illustration
-  const rareGrape = getRecognizableIcon('샤인머스캣 1송이');
-  assert.equal(rareGrape.recognized, false);
-  assert.equal(rareGrape.icon, null);
+  // 과거에 아이콘이 없던 품목들도 이제는 키워드로 잡힙니다
+  const shine = getRecognizableIcon('샤인머스캣 1송이');
+  assert.equal(shine.recognized, true);
+  assert.equal(shine.icon, '🍇');
 
-  const truffle = getRecognizableIcon('화이트 트러플 오일 50ml');
-  assert.equal(truffle.recognized, false);
-  assert.equal(truffle.icon, null);
+  const truffleOil = getRecognizableIcon('화이트 트러플 오일 50ml');
+  assert.equal(truffleOil.recognized, true);
+  assert.equal(truffleOil.icon, '🫒');
+
+  // Unindexed / rare ingredients that lack standard icon -> trigger Imagen illustration
+  const jelly = getRecognizableIcon('블루리아젤리 1kg');
+  assert.equal(jelly.recognized, false);
+  assert.equal(jelly.icon, null);
+
+  const castella = getRecognizableIcon('수제 카스텔라');
+  assert.equal(castella.recognized, false);
+  assert.equal(castella.icon, null);
 
   // Stylized SVG illustration generation
   const svgDataUrl = generateStylizedFoodSvg('샤인머스캣');
   assert.ok(svgDataUrl.startsWith('data:image/svg+xml;utf8,'));
   assert.ok(svgDataUrl.includes('%3Csvg'));
+});
+
+test('냉장고 재료가 6개 카테고리에 빠짐없이, 냉동/완제품 규칙대로 분류된다', async () => {
+  const { getIngredientCategoryKey, getRecognizableIcon } = await import('./ingredientIcons');
+
+  // 2026-12-08 실제 냉장고 57개 기준
+  const fridge: [string, string][] = [
+    ['김치찜', '2026-12-08'], ['스팸', '냉동'], ['냉동 새우', '냉동'], ['냉동 꼬막장', '냉동'],
+    ['냉동 바지락칼국수', '냉동'], ['냉동 바질토마토치즈 치아바타 샌드위치', '냉동'], ['냉동 왕교자', '냉동'],
+    ['냉동 빠네파스타', '냉동'], ['냉동 블루베리', '냉동'], ['닭다리살', '냉동'], ['파', '냉동'], ['양파', '냉동'],
+    ['두부', '2026-12-14'], ['방울토마토', '2026-12-14'], ['맛살', '2026-12-19'], ['계란', '2026-12-21'],
+    ['참기름', ''], ['들기름', ''], ['마요네즈', ''], ['와사비', ''], ['김자반', ''], ['진라면 봉지', ''], ['비빔면 봉지', ''],
+    ['구운김', ''], ['소금김', ''], ['100%토마토주스', ''], ['오리엔탈드레싱', ''], ['굴소스', ''], ['머스타드', ''],
+    ['돈까스소스', ''], ['불고기양념', ''], ['데리야끼소스', ''], ['홀그레인머스타드', ''], ['쌈장', ''], ['케첩', ''],
+    ['스위트칠리소스', ''], ['스리라차소스', ''], ['진간장', ''], ['국간장', ''], ['고추장', ''], ['된장', ''],
+    ['참치액', ''], ['올리고당', ''], ['초고추장', ''], ['멸치액젓', ''], ['맛술', ''], ['양조식초', ''], ['매실액', ''],
+    ['발사믹식초', ''], ['자른미역', ''], ['당면', ''], ['파스타면', ''], ['오트밀', ''], ['치아씨드', ''], ['건대추', ''],
+    ['베트남건고추', ''], ['파프리카시즈닝', ''],
+  ];
+
+  const expected: Record<string, string[]> = {
+    produce: ['냉동 블루베리', '파', '양파', '방울토마토'],
+    protein: ['스팸', '냉동 새우', '닭다리살', '두부', '맛살', '계란'],
+    frozen: ['김치찜', '냉동 꼬막장', '냉동 바지락칼국수', '냉동 바질토마토치즈 치아바타 샌드위치', '냉동 왕교자', '냉동 빠네파스타'],
+  };
+
+  const got = {} as Record<string, string[]>;
+  for (const [name, expiry] of fridge) {
+    const key = getIngredientCategoryKey(name, {
+      frozen: expiry.includes('냉동'),
+      sideDish: name === '김치찜',
+    });
+    (got[key] ||= []).push(name);
+    assert.ok(getRecognizableIcon(name).recognized, `${name} 아이콘 없음`);
+  }
+
+  for (const [key, names] of Object.entries(expected)) {
+    assert.deepEqual([...(got[key] || [])].sort(), [...names].sort(), key);
+  }
+  assert.equal((got.pantry || []).length, 12);
+  assert.equal((got.seasoning || []).length, 28);
+  assert.equal((got.drink || []).length, 1);
+  assert.equal(Object.values(got).reduce((sum, list) => sum + list.length, 0), 57);
+
+  // 완제품·장류·오일 접미사가 주재료 키워드보다 우선
+  assert.equal(getRecognizableIcon('불고기양념').icon, '🥫');
+  assert.equal(getRecognizableIcon('파프리카시즈닝').icon, '🧂');
+  assert.equal(getRecognizableIcon('참치액').icon, '🐟');
+  assert.equal(getRecognizableIcon('양파').icon, '🧅');
+  assert.equal(getRecognizableIcon('파스타면').icon, '🍝');
+  assert.equal(getRecognizableIcon('찌개용 두부 반모').icon, '🧊');
+  assert.equal(getRecognizableIcon('고등어조림').icon, '🍲');
 });
 
 test('extractQuantityFromName extracts quantities with free units accurately', () => {
