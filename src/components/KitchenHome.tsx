@@ -327,14 +327,16 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
                 🥲 기한 지남 {expiredCount}
               </button>
             )}
-            <button
-              type="button"
-              className="cm-chip shrink-0 !text-[10.5px]"
-              data-active={status === 'any'}
-              onClick={() => setStatus('any')}
-            >
-              전체
-            </button>
+            {status !== 'any' && (
+              <button
+                type="button"
+                className="cm-chip shrink-0 !text-[10.5px]"
+                onClick={() => setStatus('any')}
+                title="상태 필터 해제"
+              >
+                필터 해제 ✕
+              </button>
+            )}
           </div>
         )}
 
