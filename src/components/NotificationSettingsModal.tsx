@@ -84,16 +84,19 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
       return;
     }
 
-    const previewList = urgentIngredients.length > 0
+    const hasUrgent = urgentIngredients.length > 0;
+    const previewList = hasUrgent
       ? urgentIngredients.slice(0, 3).map((i) => i.name).join(', ')
-      : '두부, 대파, 콩나물';
+      : '';
 
-    const count = urgentIngredients.length > 0 ? urgentIngredients.length : 3;
+    const count = hasUrgent ? urgentIngredients.length : 0;
 
     const success = sendBrowserPushNotification(
       '🚨 [냉장고를 부탁해] 유통기한 임박 식재료 알림!',
       {
-        body: `'${previewList}' 등 ${count}개 재료의 유통기한이 임박했습니다. 오늘 AI 요리로 구출해보세요!`,
+        body: hasUrgent
+          ? `'${previewList}' 등 ${count}개 재료의 유통기한이 임박했습니다. 오늘 AI 요리로 구출해보세요!`
+          : '테스트 알림입니다. 임박한 재료가 생기면 이렇게 알려드릴게요.',
       }
     );
 
@@ -136,7 +139,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
               <Bell className="w-5 h-5 text-amber-300" />
             </div>
             <div>
-              <span className="text-[11px] font-bold text-amber-400 tracking-wider uppercase block">
+              <span className="text-[12px] font-bold text-amber-400 tracking-wider uppercase block">
                 스마트 유통기한 알림
               </span>
               <h3 className="text-base sm:text-lg font-black text-white">
@@ -162,7 +165,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               <div>
                 <span className="font-bold">브라우저 푸시 알림 권한 허용됨</span>
-                <p className="text-[11px] text-emerald-700 mt-0.5">
+                <p className="text-[12px] text-emerald-700 mt-0.5">
                   설정하신 시간에 맞춰 임박한 식재료가 있을 때 알림을 띄워드립니다.
                 </p>
               </div>
@@ -172,7 +175,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <div>
                 <span className="font-bold">브라우저 알림이 차단되어 있습니다</span>
-                <p className="text-[11px] text-rose-700 mt-0.5">
+                <p className="text-[12px] text-rose-700 mt-0.5">
                   브라우저 주소창 좌측의 설정(자물쇠) 아이콘을 눌러 알림 권한을 '허용'으로 변경해주세요.
                 </p>
               </div>
@@ -199,7 +202,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
               <span className="text-xs sm:text-sm font-bold text-slate-800 block">
                 유통기한 임박 식재료 매일 알림 받기
               </span>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[12px] text-slate-500">
                 보관 중인 재료 중 유통기한이 지나거나 2일 이내로 남은 품목이 있을 때만 발송됩니다.
               </span>
             </div>
@@ -244,14 +247,14 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
                   }`}
                 >
                   <span className="block font-mono text-sm">{preset.value}</span>
-                  <span className="text-[10px] opacity-90 block">{preset.label}</span>
+                  <span className="text-[12px] opacity-90 block">{preset.label}</span>
                 </button>
               ))}
             </div>
 
             {/* Custom Time Input */}
             <div className="pt-1">
-              <label className="text-[11px] font-semibold text-slate-500 block mb-1">
+              <label className="text-[12px] font-semibold text-slate-500 block mb-1">
                 직접 시간 입력:
               </label>
               <input
@@ -270,7 +273,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
                 <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
                 현재 알림 대상 임박 재료 ({urgentIngredients.length}개)
               </span>
-              <span className="text-[10px] text-slate-400">냉장고 보관 기준</span>
+              <span className="text-[12px] text-slate-400">냉장고 보관 기준</span>
             </div>
 
             {urgentIngredients.length > 0 ? (
@@ -287,7 +290,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
                       }`}
                     >
                       <span>{item.name}</span>
-                      <span className="text-[10px] font-mono font-bold">({dday.label})</span>
+                      <span className="text-[12px] font-mono font-bold">({dday.label})</span>
                     </span>
                   );
                 })}
@@ -310,7 +313,7 @@ export const NotificationSettingsModal: React.FC<NotificationSettingsModalProps>
               <span>🔔 지금 즉시 테스트 푸시 알림 발송해보기</span>
             </button>
             {testSentMessage && (
-              <p className="text-[11px] font-bold text-emerald-700 mt-1.5 text-center animate-fadeIn">
+              <p className="text-[12px] font-bold text-emerald-700 mt-1.5 text-center animate-fadeIn">
                 {testSentMessage}
               </p>
             )}

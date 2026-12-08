@@ -83,7 +83,7 @@ export const ExpiryEditSheet: React.FC<ExpiryEditSheetProps> = ({ item, onClose,
     >
       <div className="space-y-3.5">
         <div className="flex items-center justify-between rounded-xl bg-[#FAF6EF] px-3 py-2.5">
-          <span className="text-[11.5px] font-bold text-[#8B8176]">지금</span>
+          <span className="text-[12px] font-bold text-[#8B8176]">지금</span>
           <span className="text-[12px] font-extrabold text-[#2B2622]">{currentLabel}</span>
         </div>
 
@@ -159,7 +159,7 @@ export const ExpiryEditSheet: React.FC<ExpiryEditSheetProps> = ({ item, onClose,
               >
                 ❄ 냉동 · 기한 없음
               </span>
-              <span className="mt-0.5 block text-[10.5px] text-[#8B8176]">
+              <span className="mt-0.5 block text-[12px] text-[#8B8176]">
                 {frozen ? '끄면 다시 날짜로 관리해요' : '켜면 날짜 대신 냉동으로 저장해요'}
               </span>
             </span>
@@ -180,7 +180,7 @@ export const ExpiryEditSheet: React.FC<ExpiryEditSheetProps> = ({ item, onClose,
 
         {/* 저장 결과 미리보기 */}
         <div className="flex items-center justify-between rounded-xl border border-[#ECE2D4] bg-white px-3 py-2.5">
-          <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#8B8176]">
+          <span className="flex items-center gap-1.5 text-[12px] font-bold text-[#8B8176]">
             <Pencil className="h-3.5 w-3.5" />
             저장하면
           </span>
@@ -188,20 +188,20 @@ export const ExpiryEditSheet: React.FC<ExpiryEditSheetProps> = ({ item, onClose,
             <span className="block text-[12.5px] font-extrabold text-[#2B2622]">
               {preview.label}
             </span>
-            <span className="block text-[10.5px] text-[#B4AA9D]">
+            <span className="block text-[12px] text-[#B4AA9D]">
               {frozen ? '냉동/기한없음' : `유통기한 ${expiry || formatDateLocal()}`}
             </span>
           </span>
         </div>
 
         {error && (
-          <p className="rounded-xl border border-[#F7D3C8] bg-[#FDEDE7] px-3 py-2 text-[11.5px] font-semibold text-[#B8462A]">
+          <p className="rounded-xl border border-[#F7D3C8] bg-[#FDEDE7] px-3 py-2 text-[12px] font-semibold text-[#B8462A]">
             {error}
           </p>
         )}
 
         {item?.dateManageType === 'registered' && (
-          <p className="rounded-xl bg-[#F6F0E7] px-3 py-2 text-[10.5px] leading-relaxed text-[#8B8176]">
+          <p className="rounded-xl bg-[#F6F0E7] px-3 py-2 text-[12px] leading-relaxed text-[#8B8176]">
             지금은 등록일 기준으로 보고 있어요. 저장하면 유통기한 기준으로 바뀌어요.
           </p>
         )}

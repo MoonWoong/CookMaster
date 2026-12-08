@@ -17,6 +17,22 @@ dotenv.config();
 const __dirname = process.cwd();
 
 const app = express();
+
+// ---------- 조사 보정 (api/[...path].ts 와 동일 규칙) ----------
+const hasFinalConsonantSrv = (word: string) => {
+  const ch = word.trim().slice(-1);
+  const code = ch.charCodeAt(0);
+  if (Number.isNaN(code) || code < 0xac00 || code > 0xd7a3) return false;
+  return (code - 0xac00) % 28 !== 0;
+};
+
+function polishKoreanSrv(text: string): string {
+  return text
+    .replace(/([가-힣]+)[은는]\([는은]\)/g, (_m, w: string) => `${w}${hasFinalConsonantSrv(w) ? '은' : '는'}`)
+    .replace(/([가-힣]+)[을를]\([를을]\)/g, (_m, w: string) => `${w}${hasFinalConsonantSrv(w) ? '을' : '를'}`)
+    .replace(/([가-힣]+)[과와]\([와과]\)/g, (_m, w: string) => `${w}${hasFinalConsonantSrv(w) ? '과' : '와'}`)
+    .replace(/([가-힣]+)\(으\)로/g, (_m, w: string) => `${w}${hasFinalConsonantSrv(w) ? '으로' : '로'}`);
+}
 const PORT = process.env.PORT || 3000;
 
 app.use(express.json({ limit: '25mb' }));
@@ -432,8 +448,22 @@ function generateSmartChefFallback(
   }
 
   const turn = Math.abs(Math.trunc(variation));
-  const secondaryItems = inventory.filter((i) => i.name !== hero.name && isHeroIngredient(i.name));
-  const secPool = secondaryItems.length > 0 ? secondaryItems : inventory.filter((i) => i.name !== hero.name);
+  const secondaryItems = inventory.filter(
+    (i) =>
+      i.name !== hero.name &&
+      isHeroIngredient(i.name) &&
+      i.itemType !== 'side_dish' &&
+      !i.name.includes('냉동') &&
+      i.name.trim().length <= 12
+  );
+  const secPool = secondaryItems.length > 0
+    ? secondaryItems
+    : inventory.filter(
+        (i) =>
+          i.name !== hero.name &&
+          i.itemType !== 'side_dish' &&
+          i.name.trim().length <= 12
+      );
   const sec1 = secPool.length > 0
     ? secPool[turn % secPool.length]
     : { name: '대파', quantity: '송송 썬 것' };
@@ -519,7 +549,7 @@ function generateSmartChefFallback(
 
   const altHero = secPool.length > 0 ? secPool[(turn + 1) % secPool.length].name : heroName;
   const alternativeRecipe = {
-    title: `[초간단 한그릇] 든든한 [${altHero}] 덮밥 & 한 끼 요리`,
+    title: `든든한 ${altHero} 덮밥`,
     ingredients: [
       `${altHero} 1인분`,
       '따뜻한 밥 1공기',
@@ -563,6 +593,24 @@ function generateSmartChefFallback(
     },
   ];
 
+  // 조사 보정·대괄호 정리 — 폴백 엔진이 만든 모든 문장에 적용
+  const naturalizeText = (value: string) =>
+    polishKoreanSrv(String(value).replace(/\[([^\]]+)\]/g, '$1'))
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+  const naturalizeRecipe = (recipe: any) => ({
+    ...recipe,
+    title: naturalizeText(String(recipe.title || '')),
+    ingredients: Array.isArray(recipe.ingredients)
+      ? recipe.ingredients.map((s: any) => naturalizeText(String(s)))
+      : recipe.ingredients,
+    steps: Array.isArray(recipe.steps)
+      ? recipe.steps.map((s: any) => naturalizeText(String(s)))
+      : recipe.steps,
+    briefSteps: recipe.briefSteps ? naturalizeText(String(recipe.briefSteps)) : recipe.briefSteps,
+  });
+
   return {
     parsedIngredients: inventory.map((item) => ({
       name: item.name,
@@ -573,11 +621,15 @@ function generateSmartChefFallback(
       itemType: item.itemType || 'ingredient',
     })),
     recipes: {
-      urgentRecipe,
-      alternativeRecipe,
-      expansionRecipes,
+      urgentRecipe: naturalizeRecipe(urgentRecipe),
+      alternativeRecipe: naturalizeRecipe(alternativeRecipe),
+      expansionRecipes: expansionRecipes.map(naturalizeRecipe),
     },
-    shoppingList,
+    shoppingList: shoppingList.map((s) => ({
+      ...s,
+      item: naturalizeText(s.item),
+      reason: naturalizeText(s.reason),
+    })),
   };
 }
 

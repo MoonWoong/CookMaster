@@ -8,6 +8,7 @@ import {
   Refrigerator,
   ShoppingBasket,
   Star,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { KitchenHome } from './components/KitchenHome';
@@ -17,6 +18,7 @@ import { CartView } from './components/CartView';
 import { AuthPanel } from './components/AuthPanel';
 import { ConfirmDialog, Toast } from './components/Sheet';
 import { CookingGuideModal } from './components/CookingGuideModal';
+import { ConsumeConfirmSheet } from './components/ConsumeConfirmSheet';
 import { NotificationSettingsModal } from './components/NotificationSettingsModal';
 import {
   FavoriteRecipe,
@@ -27,7 +29,9 @@ import {
   normalizeFridgeResponse,
   calculateIngredientFreshness,
   calculateDDay,
+  extractQuantityFromName,
 } from './utils/recipeLogic';
+import { addDaysToDate, estimateShelfLifeDaysWithDefault } from './utils/shelfLife';
 import { buildLocalRecipes, parseMemoLocally } from './utils/localRecipes';
 import { changeQuantity } from './utils/quantity';
 import {
@@ -101,16 +105,26 @@ export default function App() {
     steps: string[];
     ingredients: string[];
   } | null>(null);
+  /** 조리 후 '쓴 재료 정리' 시트 대상 */
+  const [consumeDraft, setConsumeDraft] = useState<{
+    title: string;
+    items: ParsedIngredient[];
+  } | null>(null);
+  /** Firestore 실시간 구독이 끊겼을 때 상단에 보여 주는 안내 */
+  const [connectionIssue, setConnectionIssue] = useState(false);
 
   const [notificationSettings, setNotificationSettings] =
     useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const [alarmBanner, setAlarmBanner] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** 토스트의 되돌리기 버튼이 실행할 동작 */
+  const [toastAction, setToastAction] = useState<{ run: () => void } | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: string, action?: () => void) => {
     setToast(null);
+    setToastAction(action ? { run: action } : null);
     setTimeout(() => setToast(message), 10);
   }, []);
 
@@ -137,26 +151,30 @@ export default function App() {
       (items) => {
         setIngredients(items);
         setIngredientsLoaded(true);
+        setConnectionIssue(false);
       },
       (err) => {
         console.warn('Ingredients subscription notice:', err);
         setIngredientsLoaded(true);
+        setConnectionIssue(true);
       }
     );
     return () => unsubscribe();
   }, [currentUserId]);
 
   useEffect(() => {
-    const unsubscribe = subscribeToCartItems(currentUserId, setCartItems, (err) =>
-      console.warn('Cart subscription notice:', err)
-    );
+    const unsubscribe = subscribeToCartItems(currentUserId, setCartItems, (err) => {
+      console.warn('Cart subscription notice:', err);
+      setConnectionIssue(true);
+    });
     return () => unsubscribe();
   }, [currentUserId]);
 
   useEffect(() => {
-    const unsubscribe = subscribeToFavoriteRecipes(currentUserId, setFavorites, (err) =>
-      console.warn('Favorite subscription notice:', err)
-    );
+    const unsubscribe = subscribeToFavoriteRecipes(currentUserId, setFavorites, (err) => {
+      console.warn('Favorite subscription notice:', err);
+      setConnectionIssue(true);
+    });
     return () => unsubscribe();
   }, [currentUserId]);
 
@@ -302,6 +320,61 @@ export default function App() {
     showToast(added > 0 ? `부족한 재료 ${added}개를 담았어요` : '이미 다 담겨 있어요');
   };
 
+  /* ---------- 장바구니 → 냉장고 일괄 입고 ---------- */
+  const handleMoveManyToFridge = async (targets: ShoppingListItem[]) => {
+    if (targets.length === 0) return;
+    const createdIds: string[] = [];
+    const moved: ShoppingListItem[] = [];
+
+    for (const target of targets) {
+      const { cleanName, quantity } = extractQuantityFromName(target.item);
+      const frozen = /냉동/.test(cleanName);
+      const expiry = addDaysToDate(estimateShelfLifeDaysWithDefault(cleanName));
+      try {
+        const id = await addIngredientToFirestore(
+          {
+            name: cleanName,
+            quantity,
+            expiryDate: frozen ? '냉동' : expiry,
+            status: frozen ? 'fresh' : calculateDDay(expiry).status,
+            itemType: 'ingredient',
+            dateManageType: frozen ? 'registered' : 'expiry',
+          },
+          currentUserId
+        );
+        createdIds.push(id);
+        await deleteCartItemFromFirestore(target.id);
+        moved.push(target);
+      } catch (e) {
+        console.warn('Bulk move to fridge failed:', target.item, e);
+      }
+    }
+
+    if (moved.length === 0) {
+      showToast('냉장고로 옮기지 못했어요');
+      return;
+    }
+    showToast(`${moved.length}개를 냉장고에 넣었어요`, () => {
+      void (async () => {
+        for (const item of moved) {
+          try {
+            await addCartItemToFirestore(item.item, item.reason || '장보기', currentUserId);
+          } catch (e) {
+            console.warn('Undo cart restore failed:', e);
+          }
+        }
+        for (const id of createdIds) {
+          try {
+            await deleteIngredientFromFirestore(id);
+          } catch (e) {
+            console.warn('Undo fridge remove failed:', e);
+          }
+        }
+        showToast('되돌렸어요');
+      })();
+    });
+  };
+
   /* ---------- 레시피 ---------- */
   /** 이번에 보여 준 레시피 제목을 기억해, 다음 '다시 추천'에서 같은 조합을 피한다 */
   const rememberRecipeTitles = (bundle: RecipesBundle) => {
@@ -409,6 +482,73 @@ export default function App() {
     }
   };
 
+  /* ---------- 조리 후 재료 차감 ---------- */
+  const buildConsumeCandidates = (recipe: {
+    title: string;
+    ingredients: string[];
+    steps: string[];
+  }) => {
+    const haystack = [...recipe.ingredients, ...recipe.steps].join(' ').replace(/\s+/g, '');
+    return ingredients.filter((item) => {
+      const name = item.name.replace(/\s+/g, '');
+      if (name.length < 2) return false;
+      return haystack.includes(name);
+    });
+  };
+
+  const handleCookingClose = () => {
+    const recipe = cookingRecipe;
+    setCookingRecipe(null);
+    if (!recipe) return;
+    const candidates = buildConsumeCandidates(recipe);
+    if (candidates.length > 0) setConsumeDraft({ title: recipe.title, items: candidates });
+  };
+
+  const undoConsume = async (snapshot: ParsedIngredient[]) => {
+    for (const item of snapshot) {
+      const stillThere = ingredients.some((i) => i.id === item.id);
+      try {
+        if (stillThere) {
+          await updateIngredientInFirestore(item.id, { quantity: item.quantity });
+        } else {
+          const { id: _omitId, ...rest } = item;
+          await addIngredientToFirestore(rest, currentUserId);
+        }
+      } catch (e) {
+        console.warn('Undo consume failed:', item.name, e);
+      }
+    }
+    showToast('되돌렸어요');
+  };
+
+  const handleConfirmConsume = async (selected: ParsedIngredient[]) => {
+    setConsumeDraft(null);
+    if (selected.length === 0) return;
+    const snapshot = selected.map((item) => ({ ...item }));
+    const names: string[] = [];
+    for (const item of selected) {
+      const { quantity, depleted } = changeQuantity(item.quantity, -1);
+      try {
+        if (depleted) await deleteIngredientFromFirestore(item.id);
+        else await updateIngredientInFirestore(item.id, { quantity });
+        names.push(item.name);
+      } catch (e) {
+        console.warn('Consume after cooking failed:', item.name, e);
+      }
+    }
+    if (names.length === 0) {
+      showToast('재료 반영에 실패했어요');
+      return;
+    }
+    const label =
+      names.length > 3
+        ? `${names.slice(0, 3).join(' · ')} 외 ${names.length - 3}개 ${names.length}개 반영했어요`
+        : `${names.join(' · ')} ${names.length}개 반영했어요`;
+    showToast(label, () => {
+      void undoConsume(snapshot);
+    });
+  };
+
   /* ---------- 확인이 필요한 동작 ---------- */
   const confirmPending = async () => {
     const action = pendingAction;
@@ -489,8 +629,17 @@ export default function App() {
 
   const userLabel = displayNameOf(currentUser);
 
+  const urgentItems = useMemo(
+    () =>
+      ingredients.filter((i) => {
+        const status = calculateIngredientFreshness(i).status;
+        return status === 'warning' || status === 'expired';
+      }),
+    [ingredients]
+  );
+
   const navItems: { key: NavTab; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { key: 'home', label: '냉장고', icon: <Refrigerator className="h-[18px] w-[18px]" />, badge: ingredients.length },
+    { key: 'home', label: '냉장고', icon: <Refrigerator className="h-[18px] w-[18px]" />, badge: urgentItems.length },
     { key: 'recipes', label: '레시피', icon: <ChefHat className="h-[18px] w-[18px]" />, badge: favorites.length },
     {
       key: 'cart',
@@ -510,7 +659,7 @@ export default function App() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[14px] font-black leading-tight text-[#2B2622]">냉장고를 부탁해</p>
-            <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#B4AA9D]">CookMaster</p>
+            <p className="text-[12px] font-bold uppercase tracking-wider text-[#B4AA9D]">CookMaster</p>
           </div>
 
           {/* 데스크톱 탭 */}
@@ -546,14 +695,11 @@ export default function App() {
           <button
             type="button"
             onClick={() => (currentUser ? setPendingAction({ kind: 'logout' }) : setIsAuthOpen(true))}
-            className="cm-btn h-8 shrink-0 gap-1 px-2.5 text-[11.5px] font-bold text-[#2B2622] hover:bg-white"
+            className="cm-btn h-8 shrink-0 gap-1 px-2.5 text-[12px] font-bold text-[#2B2622] hover:bg-white"
           >
             {currentUser ? (
               <>
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#E8F2ED] text-[10px] font-black text-[#1F6F5C]">
-                  {userLabel.slice(0, 1)}
-                </span>
-                <span className="max-w-[64px] truncate">{userLabel}님</span>
+                <span className="max-w-[72px] truncate">{userLabel}님</span>
               </>
             ) : (
               <>
@@ -566,6 +712,14 @@ export default function App() {
       </header>
 
       <main className="mx-auto w-full max-w-[820px] px-4 pb-28 pt-4 sm:pb-10">
+        {connectionIssue && (
+          <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#F4E3BC] bg-[#FDF3DC] px-3 py-2">
+            <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#B67A0C]" />
+            <p className="text-[12px] font-bold leading-snug text-[#8A5B04]">
+              연결이 잠시 끊겼어요. 잠시 후 다시 시도해 주세요.
+            </p>
+          </div>
+        )}
         {alarmBanner && (
           <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-[#F4E3BC] bg-[#FDF3DC] px-3.5 py-3">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B67A0C]" />
@@ -578,7 +732,7 @@ export default function App() {
                   setTab('recipes');
                   void handleGenerateRecipes();
                 }}
-                className="mt-1.5 text-[11px] font-extrabold text-[#B67A0C] underline underline-offset-2"
+                className="mt-1.5 text-[12px] font-extrabold text-[#B67A0C] underline underline-offset-2"
               >
                 지금 레시피 고르기
               </button>
@@ -648,24 +802,27 @@ export default function App() {
               setAddPrefill(item.item);
               setIsAddOpen(true);
             }}
+            onMoveManyToFridge={handleMoveManyToFridge}
           />
         )}
       </main>
 
-      {/* 추가 FAB */}
-      <button
-        type="button"
-        onClick={() => {
-          setCartPrefill(null);
-          setAddPrefill('');
-          setIsAddOpen(true);
-        }}
-        className="cm-fab cm-btn rounded-full bg-[#E2603C] text-white shadow-[0_10px_24px_-8px_rgba(226,96,60,0.75)] cm-fab-only-mobile"
-        style={{ height: 52, width: 52 }}
-        aria-label="재료 추가"
-      >
-        <Plus className="h-6 w-6" />
-      </button>
+      {/* 추가 FAB — 장바구니 탭에서는 숨김 */}
+      {tab !== 'cart' && (
+        <button
+          type="button"
+          onClick={() => {
+            setCartPrefill(null);
+            setAddPrefill('');
+            setIsAddOpen(true);
+          }}
+          className="cm-fab cm-btn rounded-full bg-[#E2603C] text-white shadow-[0_10px_24px_-8px_rgba(226,96,60,0.75)] cm-fab-only-mobile"
+          style={{ height: 50, width: 50 }}
+          aria-label="재료 추가"
+        >
+          <Plus className="h-6 w-6" />
+        </button>
+      )}
 
       {/* 모바일 하단 탭 */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[#EEE5D8] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
@@ -675,14 +832,14 @@ export default function App() {
               key={item.key}
               type="button"
               onClick={() => setTab(item.key)}
-              className={`relative flex flex-1 flex-col items-center gap-1 py-2.5 text-[10.5px] font-bold ${
+              className={`relative flex flex-1 flex-col items-center gap-1 py-2.5 text-[12px] font-bold ${
                 tab === item.key ? 'text-[#1F6F5C]' : 'text-[#A79C8E]'
               }`}
             >
               {item.icon}
               {item.label}
               {!!item.badge && item.badge > 0 && (
-                <span className="absolute right-[26%] top-1.5 min-w-[15px] rounded-full bg-[#E2603C] px-1 text-[9px] font-black leading-[15px] text-white">
+                <span className="absolute right-[26%] top-1 min-w-[16px] rounded-full bg-[#E2603C] px-1 text-[10px] font-black leading-[16px] text-white">
                   {item.badge > 99 ? '99' : item.badge}
                 </span>
               )}
@@ -727,8 +884,20 @@ export default function App() {
       )}
 
       {cookingRecipe && (
-        <CookingGuideModal recipe={cookingRecipe} onClose={() => setCookingRecipe(null)} />
+        <CookingGuideModal
+          recipe={cookingRecipe}
+          onClose={handleCookingClose}
+          onComplete={handleCookingClose}
+        />
       )}
+
+      <ConsumeConfirmSheet
+        open={!!consumeDraft}
+        recipeTitle={consumeDraft?.title || ''}
+        items={consumeDraft?.items || []}
+        onClose={() => setConsumeDraft(null)}
+        onConfirm={handleConfirmConsume}
+      />
 
       <ConfirmDialog
         open={pendingDialog.open}
@@ -740,7 +909,12 @@ export default function App() {
         onConfirm={confirmPending}
       />
 
-      <Toast message={toast} onClose={() => setToast(null)} />
+      <Toast
+        message={toast}
+        onClose={() => setToast(null)}
+        actionLabel={toastAction ? '되돌리기' : undefined}
+        onAction={toastAction ? toastAction.run : undefined}
+      />
     </div>
   );
 }

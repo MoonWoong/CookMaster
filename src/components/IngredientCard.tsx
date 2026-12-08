@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { Minus, Plus, ShoppingBasket, Trash2, Check, Pencil } from 'lucide-react';
 import { ParsedIngredient } from '../types/fridge';
 import { calculateIngredientFreshness } from '../utils/recipeLogic';
-import { getRecognizableIcon, getIngredientCategoryKey, CATEGORY_SHORT, isNoExpiryStorage } from '../utils/ingredientIcons';
+import { getRecognizableIcon } from '../utils/ingredientIcons';
 import { changeQuantity } from '../utils/quantity';
 
 interface IngredientCardProps {
@@ -26,12 +26,6 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
 }) => {
   const freshness = useMemo(() => calculateIngredientFreshness(item), [item.expiryDate, item.dateManageType, item.registeredDate, item.itemType]);
   const icon = getRecognizableIcon(item.name);
-  const categoryShort = CATEGORY_SHORT[
-    getIngredientCategoryKey(item.name, {
-      frozen: isNoExpiryStorage(item.expiryDate),
-      sideDish: item.itemType === 'side_dish',
-    })
-  ];
   const expired = freshness.status === 'expired';
   const warning = freshness.status === 'warning';
 
@@ -69,16 +63,16 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
       </div>
 
       <div className="mt-2.5 min-w-0">
-        <p className="truncate text-[14px] font-extrabold leading-tight text-[#2B2622]">{item.name}</p>
-        <p className="mt-0.5 truncate text-[11.5px] font-medium text-[#8B8176]">
-          {item.itemType === 'side_dish' ? `반찬 · ${categoryShort}` : categoryShort}
-        </p>
+        <p className="truncate text-[15px] font-extrabold leading-tight text-[#2B2622]">{item.name}</p>
+        {item.itemType === 'side_dish' && (
+          <p className="mt-0.5 truncate text-[12px] font-medium text-[#8B8176]">반찬</p>
+        )}
       </div>
 
       <button
         type="button"
         onClick={() => onEditExpiry(item)}
-        className={`mt-2 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-1 text-[10.5px] font-bold transition-all hover:brightness-[0.97] active:scale-[0.97] ${statusStyle}`}
+        className={`mt-2 inline-flex w-fit items-center gap-1 whitespace-nowrap rounded-full border px-2 py-1 text-[12px] font-bold transition-all hover:brightness-[0.97] active:scale-[0.97] ${statusStyle}`}
         aria-label={`${item.name} 보관기한 수정`}
         title="눌러서 보관기한 수정"
       >
@@ -100,7 +94,7 @@ export const IngredientCard: React.FC<IngredientCardProps> = ({
           >
             <Minus className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-0 flex-1 truncate px-0.5 text-center text-[10.5px] font-black text-[#2B2622]">
+          <span className="min-w-0 flex-1 truncate px-0.5 text-center text-[12px] font-black text-[#2B2622]">
             {item.quantity || '1개'}
           </span>
           <button

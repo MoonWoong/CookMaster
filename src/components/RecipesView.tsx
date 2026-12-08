@@ -136,7 +136,7 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
   return (
     <article className="cm-card overflow-hidden border-[#BFDCCF]">
       <div className="flex items-center justify-between gap-2 bg-[#E8F2ED] px-4 py-2">
-        <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold tracking-wide text-[#1F6F5C]">
+        <span className="inline-flex items-center gap-1 text-[12px] font-extrabold tracking-wide text-[#1F6F5C]">
           <Sparkles className="h-3 w-3" />
           먹고 싶은 음식 맞춤
         </span>
@@ -155,7 +155,7 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
           <div className="min-w-0">
             <h2 className="text-[17px] font-black leading-snug text-[#2B2622]">{dish.title}</h2>
             {dish.intro && (
-              <p className="mt-0.5 text-[11px] leading-relaxed text-[#8B8176]">{dish.intro}</p>
+              <p className="mt-0.5 text-[12px] leading-relaxed text-[#8B8176]">{dish.intro}</p>
             )}
           </div>
           <button
@@ -178,14 +178,16 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
           </button>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[#8B8176]">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold text-[#8B8176]">
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" />
             {dish.estimatedTimeMinutes || 20}분
           </span>
           <span>냉장고 재료 {used.length}가지</span>
           {typeof dish.matchRate === 'number' && (
-            <span className="text-[#1F6F5C]">재료 일치 {dish.matchRate}%</span>
+            <span className="text-[#1F6F5C]">
+              재료 일치 {subs.length > 0 ? Math.min(95, dish.matchRate) : dish.matchRate}%
+            </span>
           )}
           {expiring.length > 0 && (
             <span className="inline-flex items-center gap-1 text-[#B8462A]">
@@ -202,7 +204,7 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
               {used.map((name) => (
                 <span
                   key={name}
-                  className="rounded-full bg-[#E8F2ED] px-2 py-1 text-[10.5px] font-bold text-[#1F6F5C]"
+                  className="rounded-full bg-[#E8F2ED] px-2 py-1 text-[12px] font-bold text-[#1F6F5C]"
                 >
                   ✓ {name}
                 </span>
@@ -213,14 +215,14 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
 
         {subs.length > 0 && (
           <div className="mt-2.5 rounded-xl bg-[#FDF3DC] px-3 py-2.5 ring-1 ring-[#F4E3BC]">
-            <p className="text-[10.5px] font-extrabold tracking-wide text-[#B67A0C]">
+            <p className="text-[12px] font-extrabold tracking-wide text-[#B67A0C]">
               대체 재료 제안
             </p>
             <ul className="mt-1.5 space-y-1">
               {subs.map((sub, idx) => (
                 <li
                   key={`${sub.required}-${sub.use}-${idx}`}
-                  className="text-[11.5px] leading-relaxed text-[#7A5A12]"
+                  className="text-[12px] leading-relaxed text-[#7A5A12]"
                 >
                   <span className="font-extrabold">대체:</span> {sub.required} →{' '}
                   <span className="font-extrabold">{sub.use}</span> 활용
@@ -235,7 +237,7 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
         <RecipeStepsBlock steps={steps} />
 
         {dish.chefTip && (
-          <p className="mt-3 rounded-xl bg-[#F8F4EC] px-3 py-2 text-[11.5px] leading-relaxed text-[#6B6157]">
+          <p className="mt-3 rounded-xl bg-[#F8F4EC] px-3 py-2 text-[12px] leading-relaxed text-[#6B6157]">
             <span className="font-extrabold text-[#B67A0C]">셰프 팁</span> · {dish.chefTip}
           </p>
         )}
@@ -362,7 +364,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] font-black text-[#2B2622]">먹고 싶은 음식</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-[#8B8176]">
+            <p className="mt-0.5 text-[12px] leading-relaxed text-[#8B8176]">
               이름만 적으면 냉장고 재료를 최대한 써서 레시피를 맞춰드려요.
             </p>
           </div>
@@ -432,7 +434,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
       <section className="flex items-center justify-between px-0.5">
         <div>
           <h1 className="text-[17px] font-black text-[#2B2622]">오늘 뭐 먹지?</h1>
-          <p className="mt-0.5 text-[11.5px] text-[#8B8176]">
+          <p className="mt-0.5 text-[12px] text-[#8B8176]">
             냉장고 {ingredients.length}개 재료로 만드는 맞춤 레시피
           </p>
         </div>
@@ -441,6 +443,8 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           onClick={() => onGenerate(activeDish || undefined)}
           disabled={ingredients.length === 0 || loading}
           className="cm-btn cm-primary h-9 px-3 text-[12px]"
+          aria-label={recipes ? '다시 추천' : '레시피 추천'}
+          hidden={!recipes}
         >
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
           {recipes ? '다시 추천' : '레시피 추천'}
@@ -466,7 +470,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             <p className="text-[12.5px] font-extrabold text-[#2B2622]">
               ‘{activeDish}’ 맞춤 레시피를 만들지 못했어요
             </p>
-            <p className="mt-1 text-[11.5px] text-[#8B8176]">
+            <p className="mt-1 text-[12px] text-[#8B8176]">
               음식 이름을 조금 더 알려주시거나 다시 시도해 주세요.
             </p>
             <button
@@ -500,7 +504,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           {[0, 1].map((i) => (
             <div key={i} className="cm-card h-[168px] animate-pulse bg-white/70" />
           ))}
-          <p className="text-center text-[11.5px] text-[#8B8176]">
+          <p className="text-center text-[12px] text-[#8B8176]">
             {activeDish
               ? `‘${activeDish}’ 레시피를 냉장고 재료에 맞추고 있어요...`
               : 'AI가 임박한 재료부터 쓰는 순서로 고르고 있어요...'}
@@ -533,7 +537,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             <article className="cm-card overflow-hidden border-[#E9C9BC]">
               <div className={`px-4 py-2 ${urgentExpiring ? 'bg-[#FDEDE7]' : 'bg-[#F6EEE3]'}`}>
                 <span
-                  className={`inline-flex items-center gap-1 text-[10.5px] font-extrabold tracking-wide ${
+                  className={`inline-flex items-center gap-1 text-[12px] font-extrabold tracking-wide ${
                     urgentExpiring ? 'text-[#B8462A]' : 'text-[#8B6B33]'
                   }`}
                 >
@@ -574,7 +578,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     {urgent.usedExpiringIngredients.map((name) => (
                       <span
                         key={name}
-                        className="rounded-full bg-white px-2 py-1 text-[10.5px] font-bold text-[#B8462A] ring-1 ring-[#F2CFC3]"
+                        className="rounded-full bg-white px-2 py-1 text-[12px] font-bold text-[#B8462A] ring-1 ring-[#F2CFC3]"
                       >
                         {name} 사용
                       </span>
@@ -582,7 +586,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   </div>
                 )}
 
-                <div className="mt-2.5 flex items-center gap-3 text-[11px] font-semibold text-[#8B8176]">
+                <div className="mt-2.5 flex items-center gap-3 text-[12px] font-semibold text-[#8B8176]">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="h-3.5 w-3.5" />
                     {urgent.estimatedTimeMinutes || 15}분
@@ -610,24 +614,21 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                     <ChefHat className="h-4 w-4" />
                     조리 시작
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => addToCart(urgentMissing, `임박 레시피: ${urgent.title}`)}
-                    disabled={urgentMissing.length === 0}
-                    className="cm-btn cm-ghost h-10 text-[12px] disabled:opacity-100"
-                  >
-                    {urgentMissing.length === 0 ? (
-                      <>
-                        <CheckCircle2 className="h-4 w-4 text-[#1F6F5C]" />
-                        재료 충분해요
-                      </>
-                    ) : (
-                      <>
-                        <ShoppingBasket className="h-4 w-4" />
-                        부족 {urgentMissing.length}개 담기
-                      </>
-                    )}
-                  </button>
+                  {urgentMissing.length === 0 ? (
+                    <div className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E8F2ED] px-2.5 text-[12px] font-bold text-[#1F6F5C]">
+                      <CheckCircle2 className="h-4 w-4" />
+                      담을 재료 없음
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => addToCart(urgentMissing, `임박 레시피: ${urgent.title}`)}
+                      className="cm-btn cm-ghost h-10 text-[12px]"
+                    >
+                      <ShoppingBasket className="h-4 w-4" />
+                      부족 {urgentMissing.length}개 담기
+                    </button>
+                  )}
                 </div>
               </div>
             </article>
@@ -638,7 +639,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
             <article className="cm-card px-4 py-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-[10.5px] font-extrabold tracking-wide text-[#1F6F5C]">
+                  <span className="text-[12px] font-extrabold tracking-wide text-[#1F6F5C]">
                     남은 재료 한 끼
                   </span>
                   <h2 className="mt-1 text-[15px] font-black leading-snug text-[#2B2622]">
@@ -669,7 +670,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                 </button>
               </div>
 
-              <div className="mt-2 flex items-center gap-3 text-[11px] font-semibold text-[#8B8176]">
+              <div className="mt-2 flex items-center gap-3 text-[12px] font-semibold text-[#8B8176]">
                 <span className="inline-flex items-center gap-1">
                   <Clock className="h-3.5 w-3.5" />
                   {alternative.estimatedTimeMinutes || 20}분
@@ -696,24 +697,21 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   <ChefHat className="h-4 w-4" />
                   조리 시작
                 </button>
-                <button
-                  type="button"
-                  onClick={() => addToCart(altMissing, `한 끼 레시피: ${alternative.title}`)}
-                  disabled={altMissing.length === 0}
-                  className="cm-btn cm-ghost h-10 text-[12px] disabled:opacity-100"
-                >
-                  {altMissing.length === 0 ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 text-[#1F6F5C]" />
-                      재료 충분해요
-                    </>
-                  ) : (
-                    <>
-                      <ShoppingBasket className="h-4 w-4" />
-                      부족 {altMissing.length}개 담기
-                    </>
-                  )}
-                </button>
+                {altMissing.length === 0 ? (
+                  <div className="flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#E8F2ED] px-2.5 text-[12px] font-bold text-[#1F6F5C]">
+                    <CheckCircle2 className="h-4 w-4" />
+                    담을 재료 없음
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => addToCart(altMissing, `한 끼 레시피: ${alternative.title}`)}
+                    className="cm-btn cm-ghost h-10 text-[12px]"
+                  >
+                    <ShoppingBasket className="h-4 w-4" />
+                    부족 {altMissing.length}개 담기
+                  </button>
+                )}
               </div>
             </article>
           )}
@@ -750,7 +748,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   <article key={exp.title} className="cm-card px-4 py-3.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="text-[10px] font-extrabold tracking-wide text-[#B67A0C]">
+                        <span className="text-[12px] font-extrabold tracking-wide text-[#B67A0C]">
                           +{buyList.length}개 추가
                         </span>
                         <h3 className="mt-0.5 text-[14px] font-black leading-snug text-[#2B2622]">
@@ -812,11 +810,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         <h2 className="flex items-center gap-1.5 px-0.5 text-[13px] font-extrabold text-[#2B2622]">
           <Star className="h-3.5 w-3.5 text-[#E9A93B]" />
           저장한 레시피
-          <span className="text-[11px] font-bold text-[#B4AA9D]">{favorites.length}</span>
+          <span className="text-[12px] font-bold text-[#B4AA9D]">{favorites.length}</span>
         </h2>
 
         {favorites.length === 0 ? (
-          <p className="cm-card mt-2 px-4 py-5 text-center text-[11.5px] text-[#8B8176]">
+          <p className="cm-card mt-2 px-4 py-5 text-center text-[12px] text-[#8B8176]">
             마음에 드는 레시피의 별을 눌러 저장해보세요.
           </p>
         ) : (
@@ -829,7 +827,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                   className="min-w-0 flex-1 text-left"
                 >
                   <p className="truncate text-[13px] font-extrabold text-[#2B2622]">{recipe.title}</p>
-                  <p className="mt-0.5 text-[11px] text-[#8B8176]">
+                  <p className="mt-0.5 text-[12px] text-[#8B8176]">
                     재료 {recipe.ingredients.length}가지 ·{' '}
                     {recipe.recipeType === 'urgent'
                       ? '임박 구출'
@@ -883,7 +881,7 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                 {detail.usedExpiringIngredients.map((n) => (
                   <span
                     key={n}
-                    className="rounded-full bg-[#FDEDE7] px-2 py-1 text-[10.5px] font-bold text-[#B8462A]"
+                    className="rounded-full bg-[#FDEDE7] px-2 py-1 text-[12px] font-bold text-[#B8462A]"
                   >
                     {n} 사용
                   </span>

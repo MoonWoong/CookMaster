@@ -4,22 +4,36 @@ export interface ShelfLifeRecommendation {
 }
 
 /**
- * Formats a Date object as YYYY-MM-DD in local time.
+ * 앱의 '오늘'은 항상 한국 시간(Asia/Seoul) 기준이다.
+ * 서버(Vercel)가 UTC로 돌아도 00:00~09:00에 하루 밀리지 않도록 시간대를 고정한다.
+ */
+export const APP_TIME_ZONE = 'Asia/Seoul';
+
+const KST_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: APP_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * Formats a Date object as YYYY-MM-DD in Asia/Seoul time.
  */
 export function formatDateLocal(date: Date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  const parts = KST_DATE_FORMATTER.formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
 }
 
 /**
- * Returns YYYY-MM-DD string offset by `days` from `baseDate` (local time).
+ * Returns YYYY-MM-DD string offset by `days` from `baseDate` (Asia/Seoul).
  */
 export function addDaysToDate(days: number, baseDate: Date = new Date()): string {
-  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
-  d.setDate(d.getDate() + days);
-  return formatDateLocal(d);
+  const base = new Date(`${formatDateLocal(baseDate)}T00:00:00+09:00`);
+  base.setUTCDate(base.getUTCDate() + days);
+  return formatDateLocal(base);
 }
 
 const SHELF_LIFE_RULES: Array<{

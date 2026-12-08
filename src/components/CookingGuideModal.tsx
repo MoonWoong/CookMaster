@@ -8,10 +8,9 @@ import {
   VolumeX,
   ChevronLeft,
   ChevronRight,
-  CheckCircle,
+  Award,
   Clock,
   Sparkles,
-  Award,
 } from 'lucide-react';
 import { extractMinutesFromStep, formatTimer } from '../utils/recipeLogic';
 
@@ -22,11 +21,14 @@ interface CookingGuideModalProps {
     ingredients: string[];
   } | null;
   onClose: () => void;
+  /** 마지막 단계까지 끝냈을 때(=요리를 마쳤을 때) 호출된다 */
+  onComplete?: () => void;
 }
 
 export const CookingGuideModal: React.FC<CookingGuideModalProps> = ({
   recipe,
   onClose,
+  onComplete,
 }) => {
   if (!recipe) return null;
 
@@ -38,7 +40,7 @@ export const CookingGuideModal: React.FC<CookingGuideModalProps> = ({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const currentStep = recipe.steps[currentStepIndex] || '';
-  const totalSteps = recipe.steps.length;
+  const totalSteps = Math.max(1, recipe.steps.length);
 
   // Auto-detect minutes when step changes
   useEffect(() => {
@@ -179,20 +181,26 @@ export const CookingGuideModal: React.FC<CookingGuideModalProps> = ({
     }
   };
 
+  const closeWithFinish = () => {
+    stopSpeaking();
+    if (isFinished && onComplete) onComplete();
+    else onClose();
+  };
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border border-slate-200 flex flex-col max-h-[90vh]">
-        {/* Modal Top Bar */}
-        <div className="p-5 sm:p-6 bg-slate-900 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center border border-emerald-500/40">
-              <Sparkles className="w-5 h-5" />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B2622]/60 p-3 backdrop-blur-sm">
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-[24px] border border-[#E4DCCF] bg-[#FAF6EF] shadow-2xl">
+        {/* 헤더 — 앱 본체와 같은 크림/에메랄드 톤 */}
+        <div className="flex items-start justify-between gap-2 bg-[#1F6F5C] px-4 py-3.5 text-white">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15">
+              <Sparkles className="h-4.5 w-4.5 text-white" />
             </div>
-            <div>
-              <span className="text-[11px] font-bold text-emerald-400 tracking-wider uppercase block">
+            <div className="min-w-0">
+              <span className="block text-[12px] font-bold tracking-wide text-white/70">
                 스마트 주방 쿡 어시스턴트
               </span>
-              <h3 className="text-base sm:text-lg font-bold truncate max-w-[280px] sm:max-w-md">
+              <h3 className="mt-0.5 line-clamp-2 text-[15px] font-black leading-snug">
                 {recipe.title}
               </h3>
             </div>
@@ -201,106 +209,76 @@ export const CookingGuideModal: React.FC<CookingGuideModalProps> = ({
           <button
             type="button"
             aria-label="닫기"
-            onClick={() => {
-              stopSpeaking();
-              onClose();
-            }}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-all cursor-pointer"
+            onClick={closeWithFinish}
+            className="shrink-0 rounded-xl bg-white/10 p-2 text-white/90 transition-all hover:bg-white/20"
             title="닫기"
           >
-            <X className="w-5 h-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Progress Bar */}
-        <div className="w-full bg-slate-100 h-1.5">
+        {/* 진행 바 */}
+        <div className="h-1.5 w-full bg-[#EFE7DA]">
           <div
-            className="bg-emerald-500 h-1.5 transition-all duration-300"
+            className="h-1.5 bg-[#E2603C] transition-all duration-300"
             style={{
-              width: isFinished
-                ? '100%'
-                : `${((currentStepIndex + 1) / totalSteps) * 100}%`,
+              width: isFinished ? '100%' : `${((currentStepIndex + 1) / totalSteps) * 100}%`,
             }}
           />
         </div>
 
-        {/* Content Area */}
-        <div className="p-6 sm:p-8 flex-1 overflow-y-auto">
+        {/* 본문 */}
+        <div className="flex-1 overflow-y-auto px-4 py-5">
           {!isFinished ? (
-            <div className="space-y-6">
-              {/* Step indicator */}
-              <div className="flex items-center justify-between">
-                <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="rounded-full bg-[#E8F2ED] px-3 py-1 text-[12px] font-black text-[#1F6F5C]">
                   STEP {currentStepIndex + 1} / {totalSteps}
                 </span>
 
                 <button
                   type="button"
                   onClick={handleSpeakCurrentStep}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-1.5 text-[12px] font-bold transition-all ${
                     isSpeaking
-                      ? 'bg-amber-100 text-amber-800 border border-amber-300 animate-pulse'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      ? 'border border-[#F4E3BC] bg-[#FDF3DC] text-[#B67A0C] animate-pulse'
+                      : 'bg-white text-[#5A5249] hover:bg-[#F2EBE0]'
                   }`}
                 >
                   {isSpeaking ? (
                     <>
-                      <VolumeX className="w-4 h-4 text-amber-600" />
+                      <VolumeX className="h-4 w-4" />
                       <span>음성 중지</span>
                     </>
                   ) : (
                     <>
-                      <Volume2 className="w-4 h-4 text-emerald-600" />
-                      <span>음성으로 읽어주기</span>
+                      <Volume2 className="h-4 w-4 text-[#1F6F5C]" />
+                      <span>음성으로 읽기</span>
                     </>
                   )}
                 </button>
               </div>
 
-              {/* Main Step Text */}
-              <div className="p-6 rounded-2xl bg-slate-50 border border-slate-200/80">
-                <p className="text-lg sm:text-xl text-slate-800 leading-relaxed font-bold">
+              <div className="rounded-2xl border border-[#ECE2D4] bg-white p-5">
+                <p className="text-[17px] font-bold leading-relaxed text-[#2B2622] sm:text-[19px]">
                   {currentStep}
                 </p>
               </div>
 
-              {/* Interactive Kitchen Timer */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex flex-col sm:flex-row items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-white border border-emerald-200 text-emerald-600 flex items-center justify-center shadow-xs">
-                    <Clock className="w-6 h-6" />
+              {/* 키친 타이머 — 버튼 4개가 한 줄에 */}
+              <div className="rounded-2xl border border-[#D3E6DD] bg-[#E8F2ED]/70 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#D3E6DD] bg-white text-[#1F6F5C]">
+                      <Clock className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <span className="block text-[12px] font-bold text-[#7C8B85]">키친 타이머</span>
+                      <span className="block font-mono text-[22px] font-black leading-tight tracking-wider text-[#2B2622]">
+                        {formatTimer(timerSeconds)}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-[11px] font-bold text-slate-500 block">
-                      키친 타이머
-                    </span>
-                    <span className="text-2xl font-black text-slate-900 tracking-wider font-mono">
-                      {formatTimer(timerSeconds)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Timer Controls */}
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTimerActive(!timerActive)}
-                    className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-xs transition-all ${
-                      timerActive
-                        ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    }`}
-                  >
-                    {timerActive ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5" /> 일시정지
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5 fill-white" /> 타이머 시작
-                      </>
-                    )}
-                  </button>
 
                   <button
                     type="button"
@@ -308,82 +286,92 @@ export const CookingGuideModal: React.FC<CookingGuideModalProps> = ({
                       setTimerActive(false);
                       setTimerSeconds(0);
                     }}
-                    className="p-2 rounded-xl bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer"
+                    className="rounded-xl border border-[#D3E6DD] bg-white p-2 text-[#7C8B85] hover:bg-[#F7FBF9]"
                     title="타이머 리셋"
+                    aria-label="타이머 리셋"
                   >
-                    <RotateCcw className="w-4 h-4" />
+                    <RotateCcw className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setTimerActive(!timerActive)}
+                    className={`flex h-9 items-center justify-center gap-1 whitespace-nowrap rounded-xl text-[12px] font-black text-white transition-all ${
+                      timerActive ? 'bg-[#E2603C]' : 'bg-[#1F6F5C]'
+                    }`}
+                  >
+                    {timerActive ? (
+                      <>
+                        <Pause className="h-3.5 w-3.5" /> 일시정지
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5 fill-white" /> 시작
+                      </>
+                    )}
                   </button>
 
-                  {/* Quick Add Minutes */}
-                  <div className="flex items-center gap-1">
-                    {[1, 3, 5].map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setTimerSeconds((prev) => prev + m * 60)}
-                        className="px-2 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-800 text-[11px] font-bold hover:bg-emerald-100 cursor-pointer"
-                      >
-                        +{m}분
-                      </button>
-                    ))}
-                  </div>
+                  {[1, 3, 5].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setTimerSeconds((prev) => prev + m * 60)}
+                      className="flex h-9 items-center justify-center whitespace-nowrap rounded-xl border border-[#D3E6DD] bg-white text-[12px] font-bold text-[#1F6F5C] hover:bg-[#F7FBF9]"
+                    >
+                      +{m}분
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
           ) : (
-            /* Completed Screen */
-            <div className="text-center py-10 space-y-4">
-              <div className="w-20 h-20 mx-auto rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center shadow-lg border border-emerald-200 animate-bounce">
-                <Award className="w-10 h-10" />
+            /* 완료 화면 */
+            <div className="space-y-3 py-8 text-center">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl border border-[#D3E6DD] bg-[#E8F2ED] text-[#1F6F5C] shadow-sm">
+                <Award className="h-10 w-10" />
               </div>
-              <h4 className="text-2xl font-black text-slate-900">
-                요리가 성공적으로 완성되었습니다! 🎉
-              </h4>
-              <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
-                유통기한 임박 식재료를 완벽히 구출하고 맛있는 한 끼를 만들어냈습니다.
-                식사 맛있게 하세요!
+              <h4 className="text-[19px] font-black text-[#2B2622]">요리 완성! 🎉</h4>
+              <p className="mx-auto max-w-md text-[13px] leading-relaxed text-[#6B6157]">
+                맛있게 드세요. 쓴 재료가 있으면 다음 화면에서 한 번에 정리할 수 있어요.
               </p>
             </div>
           )}
         </div>
 
-        {/* Modal Bottom Navigation */}
-        <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        {/* 하단 내비게이션 */}
+        <div className="flex items-center justify-between gap-2 border-t border-[#EEE5D8] bg-white px-4 py-3">
           <button
             type="button"
             onClick={handlePrev}
             disabled={currentStepIndex === 0 && !isFinished}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`cm-btn flex h-10 items-center gap-1 whitespace-nowrap rounded-xl px-3.5 text-[12px] font-bold ${
               currentStepIndex === 0 && !isFinished
-                ? 'opacity-40 cursor-not-allowed text-slate-400'
-                : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                ? 'cursor-not-allowed text-[#C3B8AA]'
+                : 'border border-[#ECE2D4] bg-white text-[#5A5249] hover:bg-[#FAF6EF]'
             }`}
           >
-            <ChevronLeft className="w-4 h-4" />
-            <span>이전 단계</span>
+            <ChevronLeft className="h-4 w-4" />
+            <span>이전</span>
           </button>
 
           {!isFinished ? (
             <button
               type="button"
               onClick={handleNext}
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black flex items-center gap-1.5 shadow-sm transition-all hover:scale-[1.02] cursor-pointer"
+              className="cm-btn flex h-10 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-[#1F6F5C] px-4 text-[12.5px] font-black text-white hover:bg-[#1A5E4E]"
             >
-              <span>
-                {currentStepIndex === totalSteps - 1 ? '요리 완성하기 🍽️' : '다음 단계'}
-              </span>
-              <ChevronRight className="w-4 h-4" />
+              <span>{currentStepIndex === totalSteps - 1 ? '요리 완성하기 🍽️' : '다음 단계'}</span>
+              <ChevronRight className="h-4 w-4" />
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => {
-                stopSpeaking();
-                onClose();
-              }}
-              className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black shadow-sm cursor-pointer"
+              onClick={closeWithFinish}
+              className="cm-btn flex h-10 flex-1 items-center justify-center whitespace-nowrap rounded-xl bg-[#1F6F5C] px-4 text-[12.5px] font-black text-white hover:bg-[#1A5E4E]"
             >
-              닫기 및 레시피로 돌아가기
+              쓴 재료 정리하기
             </button>
           )}
         </div>

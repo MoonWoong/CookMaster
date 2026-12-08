@@ -1,5 +1,21 @@
 import React, { useMemo, useState } from 'react';
-import { ChefHat, Plus, Search, Sparkles, Sparkle, Trash2, Refrigerator, ChevronRight } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  ChefHat,
+  LayoutGrid,
+  List,
+  Minus,
+  Pencil,
+  Plus,
+  Refrigerator,
+  Search,
+  ShoppingBasket,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { ParsedIngredient, ShoppingListItem } from '../types/fridge';
 import { calculateIngredientFreshness } from '../utils/recipeLogic';
 import {
@@ -9,8 +25,10 @@ import {
   INGREDIENT_CATEGORIES,
   IngredientCategoryKey,
   getIngredientCategoryKey,
+  getRecognizableIcon,
   isNoExpiryStorage,
 } from '../utils/ingredientIcons';
+import { changeQuantity } from '../utils/quantity';
 import { IngredientCard } from './IngredientCard';
 import { ExpiryEditSheet } from './ExpiryEditSheet';
 
@@ -33,15 +51,30 @@ interface KitchenHomeProps {
 type SortKey = 'urgency' | 'recent' | 'name';
 type StatusFilter = 'any' | 'warning' | 'expired';
 type CategoryFilter = 'all' | IngredientCategoryKey;
+type ViewMode = 'grid' | 'list';
 
-const STORAGE_TIPS = [
-  '대파는 뿌리를 살짝 남겨 키친타월로 감싸 두면 일주일이 넘게 갑니다.',
-  '두부는 개봉 후 물을 갈아주며 밀폐 용기에 담아 두면 이틀이 더 버팁니다.',
-  '버섯은 씻지 말고 종이봉투에 넣어 두면 수분이 적어 오래갑니다.',
-  '달걀은 뾰족한 쪽을 아래로 두면 노른자가 덜 흔들려 오래 보관됩니다.',
-  '감자와 양파는 서로 멀리 두세요. 함께 두면 싹이 빨리 납니다.',
-  '남은 밥은 한 공기씩 눌러 담아 냉동하면 갓 지은 밥처럼 데워 먹을 수 있어요.',
-];
+/** 한 섹션에서 기본으로 보여 주는 카드 수 */
+const COLLAPSED_COUNT = 3;
+
+/** '계란'으로 '달걀'도 찾는다 — 흔한 동의어만 짧게 둔다 */
+const SEARCH_ALIASES: Record<string, string[]> = {
+  계란: ['달걀', '란'],
+  달걀: ['계란', '란'],
+  대파: ['파', '쪽파'],
+  파: ['대파', '쪽파'],
+  양파: ['어니언'],
+  두부: ['순두부', '연두부'],
+  김치: ['묵은지', '배추김치'],
+  묵은지: ['김치'],
+  밥: ['쌀밥', '현미밥'],
+  오이: ['가시오이'],
+  마늘: ['다진마늘'],
+  소고기: ['쇠고기', '한우'],
+  쇠고기: ['소고기'],
+  닭고기: ['닭다리살', '닭가슴살'],
+  우유: ['저지방우유'],
+  고추: ['청양고추', '홍고추'],
+};
 
 export const KitchenHome: React.FC<KitchenHomeProps> = ({
   ingredients,
@@ -62,6 +95,8 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
   const [sortKey, setSortKey] = useState<SortKey>('urgency');
   const [status, setStatus] = useState<StatusFilter>('any');
   const [category, setCategory] = useState<CategoryFilter>('all');
+  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [expiryTarget, setExpiryTarget] = useState<ParsedIngredient | null>(null);
 
   const decorated = useMemo(
@@ -89,9 +124,28 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
   }, [decorated]);
 
   const matched = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
+    const raw = search.trim().toLowerCase();
+    if (!raw) {
+      return decorated.filter(({ freshness }) => {
+        if (status === 'warning') return freshness.status === 'warning';
+        if (status === 'expired') return freshness.status === 'expired';
+        return true;
+      });
+    }
+    const keywords = new Set<string>([raw]);
+    for (const [key, aliases] of Object.entries(SEARCH_ALIASES)) {
+      if (raw.includes(key)) {
+        keywords.add(key);
+        aliases.forEach((alias) => keywords.add(alias));
+      }
+      if (aliases.some((alias) => raw.includes(alias))) {
+        keywords.add(key);
+      }
+    }
     return decorated.filter(({ item, freshness }) => {
-      if (keyword && !item.name.toLowerCase().includes(keyword)) return false;
+      const name = item.name.toLowerCase().replace(/\s+/g, '');
+      const hit = Array.from(keywords).some((k) => name.includes(k.replace(/\s+/g, '')));
+      if (!hit) return false;
       if (status === 'warning') return freshness.status === 'warning';
       if (status === 'expired') return freshness.status === 'expired';
       return true;
@@ -153,9 +207,10 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
       ? '사진 한 장이나 짧은 메모면 AI가 알아서 정리해 드려요.'
       : '임박한 재료부터 쓰는 레시피를 AI가 골라드려요.';
 
-  const tip = STORAGE_TIPS[(today.getDate() + today.getMonth()) % STORAGE_TIPS.length];
+  /** 필터나 검색이 걸리면 접힘을 풀고 전부 보여 준다 */
+  const forceExpanded = status !== 'any' || search.trim().length > 0;
 
-  const renderGrid = (list: typeof decorated) => (
+  const renderCardGrid = (list: typeof decorated) => (
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
       {list.map(({ item }) => (
         <IngredientCard
@@ -172,30 +227,137 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
     </div>
   );
 
+  const renderList = (list: typeof decorated) => (
+    <div className="overflow-hidden rounded-2xl border border-[#ECE2D4] bg-white">
+      {list.map(({ item, freshness }, index) => {
+        const icon = getRecognizableIcon(item.name);
+        const expiredRow = freshness.status === 'expired';
+        const warnRow = freshness.status === 'warning';
+        return (
+          <div
+            key={item.id}
+            className={`flex items-center gap-2.5 px-3 py-2.5 ${
+              index > 0 ? 'border-t border-[#F3ECE2]' : ''
+            }`}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FAF6EF] text-[16px]">
+              {icon.recognized && icon.icon ? icon.icon : item.name.slice(0, 1)}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13.5px] font-extrabold leading-tight text-[#2B2622]">
+                {item.name}
+              </p>
+              <button
+                type="button"
+                onClick={() => setExpiryTarget(item)}
+                className={`mt-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 text-[12px] font-bold ${
+                  expiredRow
+                    ? 'text-[#C24A28]'
+                    : warnRow
+                    ? 'text-[#B67A0C]'
+                    : 'text-[#1F6F5C]'
+                }`}
+              >
+                {freshness.label}
+                <Pencil className="h-2.5 w-2.5 opacity-60" />
+              </button>
+            </div>
+            <span className="shrink-0 whitespace-nowrap text-[12px] font-bold text-[#6B6157]">
+              {item.quantity || '1개'}
+            </span>
+            <div className="flex shrink-0 items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  const { depleted } = changeQuantity(item.quantity, -1);
+                  if (depleted) onConsume(item);
+                  else onAdjustQuantity(item, -1);
+                }}
+                className="flex h-8 w-8 items-center justify-center rounded-l-xl border border-[#ECE2D4] bg-white text-[#8B8176]"
+                aria-label={`${item.name} 수량 줄이기`}
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onAdjustQuantity(item, 1)}
+                className="flex h-8 w-8 items-center justify-center rounded-r-xl border border-l-0 border-[#ECE2D4] bg-white text-[#8B8176]"
+                aria-label={`${item.name} 수량 늘리기`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => onAddToCart(item.name)}
+              className="ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ECE2D4] bg-white text-[#8B8176]"
+              aria-label={`${item.name} 장바구니에 담기`}
+            >
+              <ShoppingBasket className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onConsume(item)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#ECE2D4] bg-white text-[#8B8176]"
+              aria-label={`${item.name} 다 씀`}
+            >
+              <Check className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(item)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-[#C3B8AA]"
+              aria-label={`${item.name} 삭제`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderItems = (list: typeof decorated) =>
+    viewMode === 'list' ? renderList(list) : renderCardGrid(list);
+
   return (
     <div className="space-y-4">
       {/* 상단 요약 + 레시피 CTA */}
-      <section className="relative overflow-hidden rounded-[22px] border border-[#E4DCCF] bg-gradient-to-br from-[#235F50] via-[#1F6F5C] to-[#2A8A72] p-5 text-white shadow-[0_18px_36px_-24px_rgba(31,111,92,0.75)]">
+      <section className="relative overflow-hidden rounded-[22px] border border-[#E4DCCF] bg-gradient-to-br from-[#235F50] via-[#1F6F5C] to-[#2A8A72] p-4 text-white shadow-[0_18px_36px_-24px_rgba(31,111,92,0.75)]">
         <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute -bottom-12 -left-6 h-28 w-28 rounded-full bg-white/5" />
-        <p className="text-[11px] font-bold tracking-wide text-white/70">
+        <p className="text-[12px] font-bold tracking-wide text-white/70">
           {dateLabel} · {userName}님의 주방
         </p>
-        <h1 className="mt-1.5 text-[19px] font-black leading-snug sm:text-[22px]">{headline}</h1>
-        <p className="mt-1 text-[12px] leading-relaxed text-white/80">{subline}</p>
+        <h1 className="mt-1 text-[19px] font-black leading-snug sm:text-[22px]">{headline}</h1>
+        <p className="mt-1 text-[13px] leading-relaxed text-white/80">{subline}</p>
 
-        <div className="mt-4 grid grid-cols-3 gap-2">
-          <div className="rounded-xl bg-white/12 px-2.5 py-2">
-            <p className="text-[10px] font-bold text-white/70">임박</p>
-            <p className="text-[16px] font-black leading-tight">{warningCount}</p>
-          </div>
-          <div className="rounded-xl bg-white/12 px-2.5 py-2">
-            <p className="text-[10px] font-bold text-white/70">기한 지남</p>
-            <p className="text-[16px] font-black leading-tight">{expiredCount}</p>
-          </div>
-          <div className="rounded-xl bg-white/12 px-2.5 py-2">
-            <p className="text-[10px] font-bold text-white/70">전체</p>
-            <p className="text-[16px] font-black leading-tight">{ingredients.length}</p>
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setStatus(status === 'warning' ? 'any' : 'warning')}
+            className={`rounded-xl px-2.5 py-1.5 text-left transition-all ${
+              status === 'warning' ? 'bg-white/25 ring-1 ring-white/40' : 'bg-white/12'
+            }`}
+            title="임박 재료만 보기"
+          >
+            <span className="block text-[12px] font-bold text-white/75">임박</span>
+            <span className="block text-[17px] font-black leading-tight">{warningCount}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatus(status === 'expired' ? 'any' : 'expired')}
+            className={`rounded-xl px-2.5 py-1.5 text-left transition-all ${
+              status === 'expired' ? 'bg-white/25 ring-1 ring-white/40' : 'bg-white/12'
+            }`}
+            title="기한 지난 재료만 보기"
+          >
+            <span className="block text-[12px] font-bold text-white/75">기한 지남</span>
+            <span className="block text-[17px] font-black leading-tight">{expiredCount}</span>
+          </button>
+          <div className="rounded-xl bg-white/12 px-2.5 py-1.5">
+            <p className="text-[12px] font-bold text-white/75">전체</p>
+            <p className="text-[17px] font-black leading-tight">{ingredients.length}</p>
           </div>
         </div>
 
@@ -203,51 +365,25 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
           type="button"
           onClick={onAskRecipes}
           disabled={ingredients.length === 0 || generatingRecipes}
-          className="cm-btn mt-3.5 h-11 w-full bg-white text-[13.5px] font-extrabold text-[#1F6F5C] shadow-sm disabled:bg-white/70"
+          className="cm-btn mt-3 h-11 w-full bg-white text-[13.5px] font-extrabold text-[#1F6F5C] shadow-sm disabled:bg-white/70"
         >
           <ChefHat className="h-4 w-4" />
           {generatingRecipes ? 'AI가 레시피를 고르는 중...' : '오늘 뭐 먹지? AI 레시피 추천'}
         </button>
       </section>
 
-      {/* 기한 지난 재료 정리 */}
-      {expiredCount > 0 && (
-        <div className="flex items-center gap-3 rounded-2xl border border-[#F7D3C8] bg-[#FDEDE7] px-3.5 py-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/70 text-[14px]">
-            🥲
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[12.5px] font-extrabold text-[#B8462A]">
-              기한이 지난 재료가 {expiredCount}개 있어요
-            </p>
-            <p className="truncate text-[11px] text-[#B8462A]/75">
-              {expired.slice(0, 3).map((d) => d.item.name).join(', ')}
-              {expiredCount > 3 ? ' 외' : ''}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onCleanExpired}
-            className="cm-btn h-8 shrink-0 border border-[#E9B9A9] bg-white px-2.5 text-[11.5px] font-bold text-[#B8462A]"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            정리
-          </button>
-        </div>
-      )}
-
       {/* 식재료 카드 그리드 */}
       <section>
         <div className="flex items-center justify-between px-0.5">
-          <h2 className="flex items-center gap-1.5 text-[14px] font-extrabold text-[#2B2622]">
+          <h2 className="flex items-center gap-1.5 text-[15px] font-extrabold text-[#2B2622]">
             <Refrigerator className="h-4 w-4 text-[#1F6F5C]" />
             내 냉장고
-            <span className="text-[11px] font-bold text-[#B4AA9D]">{ingredients.length}</span>
+            <span className="text-[12px] font-bold text-[#B4AA9D]">{ingredients.length}</span>
           </h2>
           <button
             type="button"
             onClick={onOpenAdd}
-            className="cm-btn h-8 px-2.5 text-[11.5px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
+            className="cm-btn h-8 px-2.5 text-[12px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
           >
             <Plus className="h-3.5 w-3.5" />
             재료 추가
@@ -261,19 +397,28 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="식재료 검색"
-              className="cm-input !py-2.5 !pl-9 text-[12.5px]"
+              className="cm-input !py-2.5 !pl-9 text-[13px]"
             />
           </div>
           <select
             value={sortKey}
             onChange={(e) => setSortKey(e.target.value as SortKey)}
-            className="cm-input !w-auto !py-2.5 text-[12px] font-semibold"
+            className="cm-input !w-auto !py-2.5 text-[12.5px] font-semibold"
             aria-label="정렬"
           >
             <option value="urgency">임박순</option>
             <option value="recent">최근 등록순</option>
             <option value="name">이름순</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}
+            className="cm-btn h-[42px] w-[42px] shrink-0 border border-[#ECE2D4] bg-white text-[#1F6F5C]"
+            aria-label={viewMode === 'grid' ? '리스트로 보기' : '카드로 보기'}
+            title={viewMode === 'grid' ? '리스트로 보기' : '카드로 보기'}
+          >
+            {viewMode === 'grid' ? <List className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
+          </button>
         </div>
 
         {/* 카테고리 필터 칩 */}
@@ -285,7 +430,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             onClick={() => setCategory('all')}
           >
             전체
-            <span className="text-[10px] font-bold opacity-60">{ingredients.length}</span>
+            <span className="text-[12px] font-bold opacity-60">{ingredients.length}</span>
           </button>
           {INGREDIENT_CATEGORIES.map((c) => (
             <button
@@ -295,9 +440,9 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
               data-active={category === c.key}
               onClick={() => setCategory(category === c.key ? 'all' : c.key)}
             >
-              <span className="text-[11px] leading-none">{c.icon}</span>
+              <span className="text-[12px] leading-none">{c.icon}</span>
               {c.short}
-              <span className="text-[10px] font-bold opacity-60">{categoryCounts[c.key]}</span>
+              <span className="text-[12px] font-bold opacity-60">{categoryCounts[c.key]}</span>
             </button>
           ))}
         </div>
@@ -308,7 +453,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             {warningCount > 0 && (
               <button
                 type="button"
-                className="cm-chip shrink-0 !text-[10.5px]"
+                className="cm-chip shrink-0 text-[12px]"
                 data-active={status === 'warning'}
                 onClick={() => setStatus(status === 'warning' ? 'any' : 'warning')}
                 title="임박 재료만 보기"
@@ -319,7 +464,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             {expiredCount > 0 && (
               <button
                 type="button"
-                className="cm-chip shrink-0 !text-[10.5px]"
+                className="cm-chip shrink-0 text-[12px]"
                 data-active={status === 'expired'}
                 onClick={() => setStatus(status === 'expired' ? 'any' : 'expired')}
                 title="기한 지난 재료만 보기"
@@ -330,17 +475,27 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             {status !== 'any' && (
               <button
                 type="button"
-                className="cm-chip shrink-0 !text-[10.5px]"
+                className="cm-chip shrink-0 text-[12px]"
                 onClick={() => setStatus('any')}
                 title="상태 필터 해제"
               >
                 필터 해제 ✕
               </button>
             )}
+            {status === 'expired' && expiredCount > 0 && (
+              <button
+                type="button"
+                onClick={onCleanExpired}
+                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#E2603C] px-3 py-[6px] text-[12px] font-bold text-white"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                기한 지난 {expiredCount}개 정리
+              </button>
+            )}
           </div>
         )}
 
-        <div className="mt-3">
+        <div className="mt-3 pb-[120px]">
           {loading ? (
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {[0, 1, 2, 3].map((i) => (
@@ -352,8 +507,8 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FAF6EF] text-[26px]">
                 🧺
               </div>
-              <p className="mt-3 text-[14px] font-extrabold text-[#2B2622]">냉장고가 비어 있어요</p>
-              <p className="mt-1 text-[12px] leading-relaxed text-[#8B8176]">
+              <p className="mt-3 text-[15px] font-extrabold text-[#2B2622]">냉장고가 비어 있어요</p>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-[#8B8176]">
                 영수증 사진 한 장, 또는 "삼겹살 300g, 대파 한 단" 한 줄이면
                 <br />
                 AI가 알아서 정리해 드려요.
@@ -373,66 +528,79 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             </div>
           ) : category === 'all' ? (
             <div className="space-y-4">
-              {groups.map((g) => (
-                <div key={g.key}>
-                  <div className="mb-1.5 flex items-center justify-between px-0.5">
-                    <h3 className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#2B2622]">
-                      <span className="text-[13px] leading-none" aria-hidden>
-                        {g.icon}
-                      </span>
-                      {g.label}
-                      <span className="text-[10.5px] font-bold text-[#B4AA9D]">{g.items.length}</span>
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={() => setCategory(g.key)}
-                      className="flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10.5px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
-                    >
-                      모아보기
-                      <ChevronRight className="h-3 w-3" />
-                    </button>
+              {groups.map((g) => {
+                const isOpen = forceExpanded || !!expanded[g.key] || g.items.length <= COLLAPSED_COUNT;
+                const shown = isOpen ? g.items : g.items.slice(0, COLLAPSED_COUNT);
+                const hiddenCount = g.items.length - shown.length;
+                return (
+                  <div key={g.key}>
+                    <div className="mb-1.5 flex items-center justify-between px-0.5">
+                      <h3 className="flex items-center gap-1.5 text-[13.5px] font-extrabold text-[#2B2622]">
+                        <span className="text-[13px] leading-none" aria-hidden>
+                          {g.icon}
+                        </span>
+                        {g.label}
+                        <span className="text-[12px] font-bold text-[#B4AA9D]">{g.items.length}</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setCategory(g.key)}
+                        className="flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[12px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
+                      >
+                        모아보기
+                        <ChevronRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                    {renderItems(shown)}
+                    {g.items.length > COLLAPSED_COUNT && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpanded((prev) => ({ ...prev, [g.key]: !prev[g.key] }))
+                        }
+                        className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-xl border border-[#ECE2D4] bg-white py-2 text-[12px] font-bold text-[#1F6F5C]"
+                      >
+                        {isOpen ? (
+                          <>
+                            접기 <ChevronUp className="h-3.5 w-3.5" />
+                          </>
+                        ) : (
+                          <>
+                            {hiddenCount}개 더 보기 <ChevronDown className="h-3.5 w-3.5" />
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
-                  {renderGrid(g.items)}
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div>
               <div className="mb-1.5 flex items-center justify-between px-0.5">
-                <h3 className="flex items-center gap-1.5 text-[12.5px] font-extrabold text-[#2B2622]">
+                <h3 className="flex items-center gap-1.5 text-[13.5px] font-extrabold text-[#2B2622]">
                   <span className="text-[13px] leading-none" aria-hidden>
                     {groups[0]?.icon}
                   </span>
                   {groups[0]?.label}
-                  <span className="text-[10.5px] font-bold text-[#B4AA9D]">{visibleCount}</span>
+                  <span className="text-[12px] font-bold text-[#B4AA9D]">{visibleCount}</span>
                 </h3>
                 <button
                   type="button"
                   onClick={() => setCategory('all')}
-                  className="flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[10.5px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
+                  className="flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[12px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
                 >
                   전체 보기
                   <ChevronRight className="h-3 w-3" />
                 </button>
               </div>
-              {renderGrid(groups[0].items)}
+              {renderItems(groups[0].items)}
             </div>
           )}
         </div>
       </section>
 
-      {/* 보관 팁 */}
-      <section className="cm-card flex items-start gap-3 px-4 py-3.5">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FDF3DC] text-[#B67A0C]">
-          <Sparkle className="h-4 w-4" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold text-[#B67A0C]">오늘의 보관 팁</p>
-          <p className="mt-0.5 text-[12px] leading-relaxed text-[#5A5249]">{tip}</p>
-        </div>
-      </section>
-
-      <p className="flex items-center justify-center gap-1 pb-1 text-[10.5px] text-[#B4AA9D]">
+      <p className="flex items-center justify-center gap-1 pb-1 text-[12px] text-[#B4AA9D]">
         <Sparkles className="h-3 w-3" />
         냉장고를 부탁해 · CookMaster
       </p>

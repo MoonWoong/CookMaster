@@ -24,7 +24,7 @@ export const MissingIngredientsNotice: React.FC<MissingIngredientsNoticeProps> =
   if (items.length === 0) {
     return (
       <div
-        className={`${className ? className : 'mt-2.5'} flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2ED] px-3 py-2 text-[11.5px] font-extrabold text-[#1F6F5C]`}
+        className={`${className ? className : 'mt-2.5'} flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2ED] px-3 py-2 text-[12px] font-extrabold text-[#1F6F5C]`}
       >
         <CheckCircle2 className="h-4 w-4 shrink-0" />
         {emptyText}
@@ -36,7 +36,7 @@ export const MissingIngredientsNotice: React.FC<MissingIngredientsNoticeProps> =
     <div
       className={`${className ? className : 'mt-2.5'} rounded-xl bg-[#FDF6EC] px-3 py-2.5 ring-1 ring-[#F1E3CB]`}
     >
-      <p className="flex items-center gap-1 text-[10.5px] font-extrabold tracking-wide text-[#B67A0C]">
+      <p className="flex items-center gap-1 text-[12px] font-extrabold tracking-wide text-[#B67A0C]">
         <ShoppingBasket className="h-3 w-3 shrink-0" />
         {label} {items.length}개
       </p>
@@ -44,7 +44,7 @@ export const MissingIngredientsNotice: React.FC<MissingIngredientsNoticeProps> =
         {items.map((name) => (
           <span
             key={name}
-            className="rounded-full bg-white px-2 py-1 text-[10.5px] font-bold text-[#A9680A] ring-1 ring-[#F1E3CB]"
+            className="rounded-full bg-white px-2 py-1 text-[12px] font-bold text-[#A9680A] ring-1 ring-[#F1E3CB]"
           >
             {name}
           </span>

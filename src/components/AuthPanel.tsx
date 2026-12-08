@@ -125,7 +125,7 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({ open, onClose, onSuccess }
         </div>
 
         {error && (
-          <p className="rounded-xl border border-[#F7D3C8] bg-[#FDEDE7] px-3 py-2 text-[11.5px] font-semibold text-[#B8462A]">
+          <p className="rounded-xl border border-[#F7D3C8] bg-[#FDEDE7] px-3 py-2 text-[12px] font-semibold text-[#B8462A]">
             {error}
           </p>
         )}
@@ -146,7 +146,7 @@ export const AuthPanel: React.FC<AuthPanelProps> = ({ open, onClose, onSuccess }
           {mode === 'login' ? '로그인' : '가입하고 시작하기'}
         </button>
 
-        <p className="text-center text-[10.5px] leading-relaxed text-[#B4AA9D]">
+        <p className="text-center text-[12px] leading-relaxed text-[#B4AA9D]">
           아이디와 비밀번호는 암호화(해시)해 보관하고,
           <br />
           냉장고 데이터는 계정별로 분리돼요.

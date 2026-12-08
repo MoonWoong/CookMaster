@@ -95,7 +95,7 @@ export const RecipeStepsBlock: React.FC<RecipeStepsBlockProps> = ({
       <div className="flex items-center justify-between gap-2">
         <p className="cm-label !mb-0">
           {label}
-          <span className="ml-1.5 text-[11px] font-bold text-[#B4AA9D]">
+          <span className="ml-1.5 text-[12px] font-bold text-[#B4AA9D]">
             {done.length > 0 ? `${done.length}/${total} 완료` : `${total}단계`}
           </span>
         </p>
@@ -110,7 +110,7 @@ export const RecipeStepsBlock: React.FC<RecipeStepsBlockProps> = ({
               role="tab"
               aria-selected={mode === 'all'}
               onClick={() => setMode('all')}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+              className={`rounded-full px-2.5 py-1 text-[12px] font-extrabold transition ${
                 mode === 'all' ? style.activeTab : 'text-[#8B8176]'
               }`}
             >
@@ -124,7 +124,7 @@ export const RecipeStepsBlock: React.FC<RecipeStepsBlockProps> = ({
                 setMode('one');
                 setActive(firstUndone >= 0 ? firstUndone : 0);
               }}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+              className={`rounded-full px-2.5 py-1 text-[12px] font-extrabold transition ${
                 mode === 'one' ? style.activeTab : 'text-[#8B8176]'
               }`}
             >
@@ -151,7 +151,7 @@ export const RecipeStepsBlock: React.FC<RecipeStepsBlockProps> = ({
                   onClick={() => toggleDone(idx)}
                   aria-pressed={isDone}
                   aria-label={`${idx + 1}단계 ${isDone ? '완료 취소' : '완료 표시'}`}
-                  className={`mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[10.5px] font-black transition ${
+                  className={`mt-0.5 flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-[12px] font-black transition ${
                     isDone ? style.numberChipDone : style.numberChip
                   }`}
                 >
@@ -166,7 +166,7 @@ export const RecipeStepsBlock: React.FC<RecipeStepsBlockProps> = ({
                 </p>
                 {isCurrent && (
                   <span
-                    className={`mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold ${style.badge}`}
+                    className={`mt-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[12px] font-extrabold ${style.badge}`}
                   >
                     진행 중
                   </span>
@@ -179,7 +179,7 @@ export const RecipeStepsBlock: React.FC<RecipeStepsBlockProps> = ({
         <div className="mt-2">
           <div className="flex items-center justify-between gap-2">
             <span
-              className={`rounded-full px-2.5 py-1 text-[10.5px] font-black ${style.softChip}`}
+              className={`rounded-full px-2.5 py-1 text-[12px] font-black ${style.softChip}`}
             >
               STEP {safeActive + 1} / {total}
             </span>
@@ -253,7 +253,7 @@ export const RecipeStepsBlock: React.FC<RecipeStepsBlockProps> = ({
       )}
 
       {allDone && (
-        <div className="mt-2 flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2ED] px-3 py-2 text-[11.5px] font-extrabold text-[#1F6F5C]">
+        <div className="mt-2 flex items-center justify-center gap-1.5 rounded-xl bg-[#E8F2ED] px-3 py-2 text-[12px] font-extrabold text-[#1F6F5C]">
           <CheckCircle2 className="h-4 w-4" />
           {allDoneText}
         </div>

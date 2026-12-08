@@ -276,7 +276,7 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
       </div>
 
       {error && (
-        <div className="mb-3 rounded-xl border border-[#F7D3C8] bg-[#FDEDE7] px-3 py-2 text-[11.5px] font-semibold text-[#B8462A]">
+        <div className="mb-3 rounded-xl border border-[#F7D3C8] bg-[#FDEDE7] px-3 py-2 text-[12px] font-semibold text-[#B8462A]">
           {error}
         </div>
       )}
@@ -363,7 +363,7 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
               </button>
             </div>
             {name.trim() && !dateTouched && !frozen && (
-              <p className="mt-1.5 text-[11px] text-[#8B8176]">
+              <p className="mt-1.5 text-[12px] text-[#8B8176]">
                 <Sparkles className="mr-1 inline h-3 w-3 text-[#B67A0C]" />
                 {recommendShelfLife(name)?.categoryLabel || '일반 보관'} 기준으로 소비기한을 미리 채웠어요.
               </p>
@@ -379,18 +379,18 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
             내 냉장고에 등록하기
           </button>
-          <p className="text-center text-[10.5px] text-[#B4AA9D]">
+          <p className="text-center text-[12px] text-[#B4AA9D]">
             Enter를 누르면 바로 등록되고, 이어서 다음 재료를 입력할 수 있어요.
           </p>
 
           {added.length > 0 && (
             <div className="rounded-xl border border-[#D3E6DD] bg-[#F3F9F6] px-3 py-2.5">
-              <p className="text-[11px] font-bold text-[#1F6F5C]">방금 담은 재료</p>
+              <p className="text-[12px] font-bold text-[#1F6F5C]">방금 담은 재료</p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {added.map((n) => (
                   <span
                     key={n}
-                    className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-[11px] font-semibold text-[#1F6F5C]"
+                    className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-1 text-[12px] font-semibold text-[#1F6F5C]"
                   >
                     <Check className="h-3 w-3" />
                     {n}
@@ -470,7 +470,7 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
           </button>
 
           {aiNote && (
-            <p className="rounded-xl bg-[#F6F0E7] px-3 py-2 text-[11.5px] text-[#6B6157]">{aiNote}</p>
+            <p className="rounded-xl bg-[#F6F0E7] px-3 py-2 text-[12px] text-[#6B6157]">{aiNote}</p>
           )}
 
           {candidates.length > 0 && (
@@ -482,7 +482,7 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
                 <button
                   type="button"
                   onClick={() => setCandidates([])}
-                  className="text-[11px] font-semibold text-[#B4AA9D]"
+                  className="text-[12px] font-semibold text-[#B4AA9D]"
                 >
                   모두 지우기
                 </button>
@@ -501,7 +501,7 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
                     <input
                       value={c.quantity || ''}
                       onChange={(e) => updateCandidate(c.id, { quantity: e.target.value })}
-                      className="cm-input !px-2 !py-2 text-[11.5px]"
+                      className="cm-input !px-2 !py-2 text-[12px]"
                     />
                     <input
                       type="date"
@@ -512,7 +512,7 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
                           status: calculateDDay(e.target.value).status,
                         })
                       }
-                      className="cm-input !px-1.5 !py-2 text-[11px]"
+                      className="cm-input !px-1.5 !py-2 text-[12px]"
                     />
                     <button
                       type="button"

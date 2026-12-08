@@ -120,20 +120,35 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
 interface ToastProps {
   message: string | null;
   onClose: () => void;
+  /** 되돌리기 같은 짧은 동작 버튼 */
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
-export const Toast: React.FC<ToastProps> = ({ message, onClose }) => {
+export const Toast: React.FC<ToastProps> = ({ message, onClose, actionLabel, onAction }) => {
   useEffect(() => {
     if (!message) return;
-    const timer = setTimeout(onClose, 2400);
+    const timer = setTimeout(onClose, actionLabel ? 5200 : 2400);
     return () => clearTimeout(timer);
-  }, [message, onClose]);
+  }, [message, onClose, actionLabel]);
 
   if (!message) return null;
   return (
     <div className="fixed inset-x-0 bottom-[calc(96px+env(safe-area-inset-bottom))] z-[70] flex justify-center px-4 sm:bottom-8">
-      <div className="cm-pop rounded-full bg-[#2B2622] px-4 py-2.5 text-[12.5px] font-semibold text-white shadow-lg">
-        {message}
+      <div className="cm-pop flex items-center gap-2 rounded-full bg-[#2B2622] px-4 py-2.5 text-[12.5px] font-semibold text-white shadow-lg">
+        <span>{message}</span>
+        {actionLabel && onAction && (
+          <button
+            type="button"
+            onClick={() => {
+              onAction();
+              onClose();
+            }}
+            className="shrink-0 whitespace-nowrap rounded-full bg-white/15 px-2.5 py-1 text-[12px] font-extrabold text-white hover:bg-white/25"
+          >
+            {actionLabel}
+          </button>
+        )}
       </div>
     </div>
   );

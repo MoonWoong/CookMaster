@@ -1916,20 +1916,30 @@ const getAIClient = () => {
 };
 
 // ---------- 소비기한 계산 (src/utils/shelfLife.ts 와 동일 규칙) ----------
+// 앱의 '오늘'은 항상 한국 시간(Asia/Seoul) 기준이다. Vercel이 UTC로 돌아도 00:00~09:00에 하루 밀리지 않게 고정한다.
+const APP_TIME_ZONE = 'Asia/Seoul';
+const KST_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: APP_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 function formatDateLocal(date: Date = new Date()): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
+  const parts = KST_DATE_FORMATTER.formatToParts(date);
+  const y = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  const m = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const d = parts.find((p) => p.type === 'day')?.value ?? '01';
   return `${y}-${m}-${d}`;
 }
 
 /**
- * Returns YYYY-MM-DD string offset by `days` from `baseDate` (local time).
+ * Returns YYYY-MM-DD string offset by `days` from `baseDate` (Asia/Seoul).
  */
 function addDaysToDate(days: number, baseDate: Date = new Date()): string {
-  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
-  d.setDate(d.getDate() + days);
-  return formatDateLocal(d);
+  const base = new Date(`${formatDateLocal(baseDate)}T00:00:00+09:00`);
+  base.setUTCDate(base.getUTCDate() + days);
+  return formatDateLocal(base);
 }
 
 const SHELF_LIFE_RULES: Array<{
@@ -2432,10 +2442,21 @@ function generateSmartChefFallback(
   }
 
   const turn = Math.abs(Math.trunc(variation));
+  /** 완제품·반찬·긴 상품명은 다른 레시피의 '곁들임 재료'로 쓰지 않는다 */
+  const isSimpleIngredient = (i: FallbackIngredient) => {
+    const name = (i.name || '').trim();
+    if (!name) return false;
+    if (i.itemType === 'side_dish') return false;
+    if (name.includes('냉동')) return false;
+    if (name.length > 12) return false;
+    return true;
+  };
   const secondaryItems = inventory.filter(
-    (i) => i.name !== hero.name && isHeroIngredient(i.name)
+    (i) => i.name !== hero.name && isHeroIngredient(i.name) && isSimpleIngredient(i)
   );
-  const secPool = secondaryItems.length > 0 ? secondaryItems : inventory.filter((i) => i.name !== hero.name);
+  const secPool = secondaryItems.length > 0
+    ? secondaryItems
+    : inventory.filter((i) => i.name !== hero.name && isSimpleIngredient(i));
   const sec1 = secPool.length > 0
     ? secPool[turn % secPool.length]
     : { name: '대파', quantity: '송송 썬 것' };
@@ -2522,7 +2543,7 @@ function generateSmartChefFallback(
   const altHero =
     secPool.length > 0 ? secPool[(turn + 1) % secPool.length].name : heroName;
   const alternativeRecipe = {
-    title: `[초간단 한그릇] 든든한 [${altHero}] 덮밥 & 한 끼 요리`,
+    title: `든든한 ${altHero} 덮밥`,
     ingredients: [
       `${altHero} 1인분`,
       '따뜻한 밥 1공기',
@@ -2566,6 +2587,24 @@ function generateSmartChefFallback(
     },
   ];
 
+  // 5. 조사 보정·대괄호 정리 — 폴백 엔진이 만든 모든 문장에 공통 적용
+  const naturalizeText = (value: string) =>
+    polishKorean(String(value).replace(/\[([^\]]+)\]/g, '$1'))
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+  const naturalizeRecipe = (recipe: any) => ({
+    ...recipe,
+    title: naturalizeText(String(recipe.title || '')),
+    ingredients: Array.isArray(recipe.ingredients)
+      ? recipe.ingredients.map((s: any) => naturalizeText(String(s)))
+      : recipe.ingredients,
+    steps: Array.isArray(recipe.steps)
+      ? recipe.steps.map((s: any) => naturalizeText(String(s)))
+      : recipe.steps,
+    briefSteps: recipe.briefSteps ? naturalizeText(String(recipe.briefSteps)) : recipe.briefSteps,
+  });
+
   return {
     parsedIngredients: inventory.map((item) => ({
       name: item.name,
@@ -2576,11 +2615,15 @@ function generateSmartChefFallback(
       itemType: item.itemType || 'ingredient',
     })),
     recipes: {
-      urgentRecipe,
-      alternativeRecipe,
-      expansionRecipes,
+      urgentRecipe: naturalizeRecipe(urgentRecipe),
+      alternativeRecipe: naturalizeRecipe(alternativeRecipe),
+      expansionRecipes: expansionRecipes.map(naturalizeRecipe),
     },
-    shoppingList,
+    shoppingList: shoppingList.map((s) => ({
+      ...s,
+      item: naturalizeText(s.item),
+      reason: naturalizeText(s.reason),
+    })),
   };
 }
 

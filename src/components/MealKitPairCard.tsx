@@ -42,7 +42,7 @@ export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
   return (
     <article className="cm-card overflow-hidden border-[#EAD9B5]">
       <div className="flex items-center justify-between gap-2 bg-[#FDF3DC] px-4 py-2">
-        <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold tracking-wide text-[#B67A0C]">
+        <span className="inline-flex items-center gap-1 text-[12px] font-extrabold tracking-wide text-[#B67A0C]">
           <UtensilsCrossed className="h-3 w-3" />
           밀키트 한상 짝꿍
         </span>
@@ -50,7 +50,7 @@ export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
           <button
             type="button"
             onClick={onShuffle}
-            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10.5px] font-extrabold text-[#B67A0C] hover:bg-white/70"
+            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[12px] font-extrabold text-[#B67A0C] hover:bg-white/70"
             aria-label="다른 짝꿍 조합 보기"
           >
             <RefreshCw className="h-3 w-3" />
@@ -79,20 +79,20 @@ export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
 
       <div className="px-4 pb-4 pt-3">
         <div className="flex flex-wrap items-center gap-1">
-          <span className="rounded-full bg-[#F1EAE0] px-2 py-0.5 text-[10px] font-extrabold text-[#8B6B33]">
+          <span className="rounded-full bg-[#F1EAE0] px-2 py-0.5 text-[12px] font-extrabold text-[#8B6B33]">
             {pair.kitLabel}
           </span>
-          <span className="rounded-full bg-[#FDF3DC] px-2 py-0.5 text-[10px] font-extrabold text-[#B67A0C]">
+          <span className="rounded-full bg-[#FDF3DC] px-2 py-0.5 text-[12px] font-extrabold text-[#B67A0C]">
             + {pair.sideName} {pair.sideTimeMinutes || 5}분 컷
           </span>
         </div>
 
         <h2 className="mt-1.5 text-[16px] font-black leading-snug text-[#2B2622]">{pair.title}</h2>
         {pair.intro && (
-          <p className="mt-0.5 text-[11px] leading-relaxed text-[#8B8176]">{pair.intro}</p>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-[#8B8176]">{pair.intro}</p>
         )}
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[#8B8176]">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold text-[#8B8176]">
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" />
             {pair.estimatedTimeMinutes || 12}분
@@ -119,7 +119,7 @@ export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
               {used.map((name) => (
                 <span
                   key={name}
-                  className={`rounded-full px-2 py-1 text-[10.5px] font-bold ${
+                  className={`rounded-full px-2 py-1 text-[12px] font-bold ${
                     name === pair.kitName
                       ? 'bg-[#FDF3DC] text-[#B67A0C]'
                       : 'bg-[#E8F2ED] text-[#1F6F5C]'
@@ -137,7 +137,7 @@ export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
         <MissingIngredientsNotice items={missing} emptyText="냉장고 재료만으로 한상 완성" />
 
         {pair.chefTip && (
-          <p className="mt-3 rounded-xl bg-[#F8F4EC] px-3 py-2 text-[11.5px] leading-relaxed text-[#6B6157]">
+          <p className="mt-3 rounded-xl bg-[#F8F4EC] px-3 py-2 text-[12px] leading-relaxed text-[#6B6157]">
             <span className="font-extrabold text-[#B67A0C]">셰프 팁</span> · {pair.chefTip}
           </p>
         )}
