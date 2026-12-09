@@ -128,5 +128,29 @@ service cloud.firestore {
       allow update: if isValidId(settingId) && isValidNotificationSetting(incoming()) && isOwner(existing().userId);
       allow delete: if isValidId(settingId) && isOwner(existing().userId);
     }
+
+    // 마지막으로 뽑은 추천 레시피(오늘 뭐 먹지?) — 계정별 고정 문서 1개를 덮어쓴다.
+    function isValidRecommendation(data) {
+      return data.keys().hasAll(['id', 'userId', 'bundle', 'generatedAt'])
+        && data.id is string && data.id.size() <= 128
+        && data.userId is string && data.userId.size() <= 128
+        && data.bundle is map
+        && data.generatedAt is string && data.generatedAt.size() <= 40
+        && (!('desiredDish' in data) || (data.desiredDish is string && data.desiredDish.size() <= 100))
+        && (!('ingredientCount' in data) || data.ingredientCount is int)
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 40));
+    }
+
+    match /recipe_recommendations/{recommendationId} {
+      allow get: if isValidId(recommendationId);
+      allow list: if !isSignedIn() || resource.data.userId == request.auth.uid || resource.data.userId.matches('^(guest|user).*$');
+      allow create: if isValidId(recommendationId)
+        && isValidRecommendation(incoming())
+        && isOwner(incoming().userId);
+      allow update: if isValidId(recommendationId)
+        && isValidRecommendation(incoming())
+        && isOwner(existing().userId);
+      allow delete: if isValidId(recommendationId);
+    }
   }
 }

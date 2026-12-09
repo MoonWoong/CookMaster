@@ -43,6 +43,12 @@ interface RecipesViewProps {
   ingredients: ParsedIngredient[];
   recipes: RecipesBundle | null;
   loading: boolean;
+  /** 계정에 저장된 마지막 추천을 불러오는 중 */
+  restoring?: boolean;
+  /** 지금 화면에 띄운 추천을 만든 시각(ISO) — 저장된 추천임을 알려 준다 */
+  savedAt?: string | null;
+  /** 추천을 뽑을 때의 냉장고 재료 수 */
+  savedIngredientCount?: number;
   favorites: FavoriteRecipe[];
   /** 지금 화면에 띄워 둔 '먹고 싶은 음식' */
   activeDish?: string;
@@ -90,6 +96,31 @@ const RICE_STAPLES = ['밥', '따뜻한 밥', '공기밥', '찬밥', '흰밥'];
 
 function normalizeName(value: string): string {
   return value.replace(/\s+/g, '').toLowerCase();
+}
+
+/** 저장된 추천 생성 시각을 '오늘 15:04' 처럼 짧게 보여 준다 */
+function formatSavedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const hh = date.getHours();
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const hour12 = hh % 12 === 0 ? 12 : hh % 12;
+  const ampm = hh < 12 ? '오전' : '오후';
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    date.getFullYear() === yesterday.getFullYear() &&
+    date.getMonth() === yesterday.getMonth() &&
+    date.getDate() === yesterday.getDate();
+  const time = `${ampm} ${hour12}:${mm}`;
+  if (sameDay) return `오늘 ${time}`;
+  if (isYesterday) return `어제 ${time}`;
+  return `${date.getMonth() + 1}월 ${date.getDate()}일 ${time}`;
 }
 
 function missingIngredients(recipeIngredients: string[], fridgeNames: string[]): string[] {
@@ -286,6 +317,9 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   ingredients,
   recipes,
   loading,
+  restoring,
+  savedAt,
+  savedIngredientCount,
   favorites,
   activeDish,
   onGenerate,
@@ -442,6 +476,14 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           <p className="mt-0.5 text-[12px] text-[#8B8176]">
             냉장고 {ingredients.length}개 재료로 만드는 맞춤 레시피
           </p>
+          {recipes && savedAt && formatSavedAt(savedAt) && (
+            <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#E8F2ED] px-2 py-[3px] text-[11.5px] font-bold text-[#1F6F5C]">
+              <Clock className="h-3 w-3" />
+              {formatSavedAt(savedAt)} 추천
+              {savedIngredientCount ? ` · 재료 ${savedIngredientCount}개` : ''}
+              <span className="text-[#7FA898]">· 저장됨</span>
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -514,6 +556,16 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
               ? `‘${activeDish}’ 레시피를 냉장고 재료에 맞추고 있어요...`
               : 'AI가 임박한 재료부터 쓰는 순서로 고르고 있어요...'}
           </p>
+        </div>
+      ) : restoring && !recipes ? (
+        <div className="cm-card px-5 py-8 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#E8F2ED] text-[#1F6F5C]">
+            <Loader2 className="h-7 w-7 animate-spin" />
+          </div>
+          <p className="mt-3 text-[14px] font-extrabold text-[#2B2622]">
+            저장된 추천을 불러오고 있어요
+          </p>
+          <p className="mt-1 text-[12px] text-[#8B8176]">잠시만 기다려 주세요.</p>
         </div>
       ) : !recipes ? (
         <div className="cm-card px-5 py-8 text-center">

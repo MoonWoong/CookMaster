@@ -57,6 +57,10 @@ import {
   updateCartItemInFirestore,
   deleteCartItemFromFirestore,
 } from './lib/ingredientsService';
+import {
+  saveLatestRecommendation,
+  subscribeToLatestRecommendation,
+} from './lib/recommendationService';
 import { NotificationSettings, DEFAULT_NOTIFICATION_SETTINGS } from './types/notification';
 import {
   fetchNotificationSettings,
@@ -86,6 +90,13 @@ export default function App() {
 
   const [recipes, setRecipes] = useState<RecipesBundle | null>(null);
   const [generating, setGenerating] = useState(false);
+  /** 저장된 마지막 추천을 불러오는 중인지 (레시피 탭에서 빈 화면 대신 안내를 보여 준다) */
+  const [restoringRecommendation, setRestoringRecommendation] = useState(true);
+  /** 지금 화면에 띄운 추천을 만든 시각 — 늦게 도착한 옛 결과가 새 추천을 덮지 않게 한다 */
+  const recommendationSavedAtRef = React.useRef<string>('');
+  /** 화면에 띄운 추천의 생성 시각·재료 수 (카드 위 '저장됨' 안내에 쓴다) */
+  const [recommendationSavedAt, setRecommendationSavedAt] = useState<string | null>(null);
+  const [recommendationIngredientCount, setRecommendationIngredientCount] = useState(0);
   /** 사용자가 입력해 지금 화면에 띄워 둔 '먹고 싶은 음식' */
   const [desiredDish, setDesiredDish] = useState('');
   /**
@@ -396,7 +407,7 @@ export default function App() {
 
   /* ---------- 레시피 ---------- */
   /** 이번에 보여 준 레시피 제목을 기억해, 다음 '다시 추천'에서 같은 조합을 피한다 */
-  const rememberRecipeTitles = (bundle: RecipesBundle) => {
+  const rememberRecipeTitles = React.useCallback((bundle: RecipesBundle) => {
     const titles = [
       bundle.urgentRecipe?.title,
       bundle.alternativeRecipe?.title,
@@ -412,6 +423,57 @@ export default function App() {
     } catch {
       /* 저장 공간이 없으면 메모리 기록만 유지한다 */
     }
+  }, []);
+
+  /**
+   * 계정에 저장된 마지막 추천을 불러와 화면에 올린다.
+   * 새로고침·앱 재실행·다른 기기에서 열어도 빈 레시피 화면이 아니라 마지막 추천이 보인다.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    setRestoringRecommendation(true);
+    const unsubscribe = subscribeToLatestRecommendation(
+      currentUserId,
+      (saved) => {
+        if (cancelled) return;
+        setRestoringRecommendation(false);
+        if (!saved || !saved.bundle) return;
+        // 이 화면에서 방금 뽑은 추천보다 오래된 결과면 무시한다.
+        if (saved.generatedAt && saved.generatedAt < recommendationSavedAtRef.current) return;
+        recommendationSavedAtRef.current = saved.generatedAt || '';
+        setRecipes(saved.bundle);
+        setRecommendationSavedAt(saved.generatedAt || null);
+        setRecommendationIngredientCount(saved.ingredientCount || 0);
+        setDesiredDish(saved.desiredDish || '');
+        rememberRecipeTitles(saved.bundle);
+      },
+      (err) => {
+        if (cancelled) return;
+        console.warn('Saved recommendation load failed:', err);
+        setRestoringRecommendation(false);
+      }
+    );
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [currentUserId, rememberRecipeTitles]);
+
+  /**
+   * 방금 뽑은 추천을 계정 문서에 저장(덮어쓰기)한다.
+   * 저장이 늦거나 실패해도 화면에는 이미 추천이 떠 있으므로 조용히 넘어간다.
+   */
+  const persistRecommendation = (bundle: RecipesBundle, dish: string, ingredientCount: number) => {
+    const generatedAt = new Date().toISOString();
+    recommendationSavedAtRef.current = generatedAt;
+    setRecommendationSavedAt(generatedAt);
+    setRecommendationIngredientCount(ingredientCount);
+    void saveLatestRecommendation(currentUserId, {
+      bundle,
+      desiredDish: dish,
+      ingredientCount,
+      generatedAt,
+    }).catch((err) => console.warn('Recommendation save failed:', err));
   };
 
   /** '먹고 싶은 음식' 입력을 지우면 맞춤 레시피 카드도 함께 내린다 */
@@ -476,6 +538,7 @@ export default function App() {
       if (json?.data?.recipes) {
         setRecipes(normalized.recipes);
         rememberRecipeTitles(normalized.recipes);
+        persistRecommendation(normalized.recipes, wantedDish, ingredients.length);
       } else {
         throw new Error('no-recipes');
       }
@@ -491,6 +554,7 @@ export default function App() {
       );
       setRecipes(local);
       rememberRecipeTitles(local);
+      persistRecommendation(local, wantedDish, ingredients.length);
       showToast('AI 연결이 원활하지 않아 기본 레시피로 보여드려요');
     } finally {
       setGenerating(false);
@@ -818,6 +882,9 @@ export default function App() {
             ingredients={ingredients}
             recipes={recipes}
             loading={generating}
+            restoring={restoringRecommendation}
+            savedAt={recommendationSavedAt}
+            savedIngredientCount={recommendationIngredientCount}
             favorites={favorites}
             onGenerate={handleGenerateRecipes}
             activeDish={desiredDish}
