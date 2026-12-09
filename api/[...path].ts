@@ -2533,7 +2533,10 @@ const PANTRY_ROOTS = [
 function isPantryIngredient(name?: string): boolean {
   const compact = stripAmount(String(name || '')).replace(/\s+/g, '');
   if (!compact) return false;
-  return PANTRY_ROOTS.some((root) => compact.includes(root));
+  // '물'은 '콩나물'처럼 다른 재료 이름 안에 들어가므로 한 글자 양념은 정확히 일치할 때만 본다.
+  return PANTRY_ROOTS.some((root) =>
+    root.length <= 1 ? compact === root : compact.includes(root)
+  );
 }
 
 /** 밥은 늘 있는 상비 재료. 김밥·볶음밥 같은 요리명은 제외한다. */
@@ -4542,6 +4545,8 @@ function recommendRealRecipes(
       minMissing?: number;
       maxMissing?: number;
       allowFallback?: boolean;
+      /** true면 점수 차이를 완만하게 반영해 후보가 골고루 돌아간다 */
+      soft?: boolean;
     } = {}
   ): RecipeEvaluation | null => {
     const remaining = source.filter((ev) => !picked.includes(ev));
@@ -4555,10 +4560,7 @@ function recommendRealRecipes(
       return true;
     });
     if (baseFiltered.length === 0 && !opts.allowFallback) return null;
-    // 장보기 목록이 앞 카드와 똑같은 레시피는 뒤로 미룬다
-    const distinct = baseFiltered.filter((ev) => !usedMissingSignatures.has(signatureOf(ev)));
-    const filtered = distinct.length > 0 ? distinct : baseFiltered;
-    const list = filtered.length > 0 ? filtered : remaining;
+    const list = baseFiltered.length > 0 ? baseFiltered : remaining;
 
     const weights = list.map((ev) => {
       const categoryPenalty = usedCategories.has(ev.recipe.category) ? 0.55 : 1;
@@ -4566,16 +4568,19 @@ function recommendRealRecipes(
         usedKeyIngredients.has(canonicalIngredientKey(k))
       );
       const keyPenalty = sharedKey ? 0.6 : 1;
-      const expiringBoost = ev.expiringUsed.length > 0 ? 1.8 : 1;
+      const expiringBoost = ev.expiringUsed.length > 0 ? 2.2 : 1;
       const overlap = ev.missing.length === 0
         ? 0
         : ev.missing.filter((ing) => usedMissingKeys.has(canonicalIngredientKey(ing.name))).length /
           ev.missing.length;
-      const shoppingPenalty = 1 - 0.45 * overlap;
+      // 장보기 목록이 앞 카드와 겹치면 뒤로 미룬다 (세 카드가 모두 '대파'만 사는 목록이 되지 않게)
+      const shoppingPenalty = 1 - 0.7 * overlap;
+      const sameListPenalty = usedMissingSignatures.has(signatureOf(ev)) ? 0.5 : 1;
       const jitter = 0.75 + rand() * 0.5;
+      const base = opts.soft ? Math.pow(ev.score, 1.1) : ev.score * ev.score;
       return Math.max(
         0.05,
-        ev.score * ev.score * categoryPenalty * keyPenalty * expiringBoost * shoppingPenalty * jitter
+        base * categoryPenalty * keyPenalty * expiringBoost * shoppingPenalty * sameListPenalty * jitter
       );
     });
 
@@ -4590,9 +4595,20 @@ function recommendRealRecipes(
     return chosen;
   };
 
-  // 1) 기한 임박 구출 — 주재료를 모두 갖춘 레시피 (부족 2개 이하)
+  // 1) 기한 임박 구출 — 임박 재료를 실제로 쓰는 레시피를 먼저 고른다.
+  //    (임박 재료가 없으면 일반 추천에서 고른다. 그 안에서도 가중 랜덤이라 매번 달라진다.)
   const hasFullKeyRecipe = pool.some((ev) => ev.keyHit >= 1);
-  pickOne(pool, { requireFullKey: true, maxMissing: 2, allowFallback: !hasFullKeyRecipe });
+  // 기한 임박 재료가 있으면 그것을 쓰는 레시피 중에서 고른다(구출 카드).
+  // 후보가 여럿이면 가중 랜덤으로 돌아가므로 매번 같은 요리가 나오지 않는다.
+  const expiringPool = evaluations.filter(
+    (ev) => ev.expiringUsed.length > 0 && ev.hasKey && !isRecent(ev.recipe)
+  );
+  pickOne(expiringPool.length > 0 ? expiringPool : pool, {
+    requireFullKey: true,
+    maxMissing: 2,
+    allowFallback: !hasFullKeyRecipe,
+    soft: true,
+  });
   // 2) 남은 재료 한 끼 — 주재료를 모두 갖춘 다른 레시피
   pickOne(pool, { requireFullKey: true, maxMissing: 3, allowFallback: !hasFullKeyRecipe });
   // 3) '재료 몇 개만 더 사면' — 실제로 1~4개만 더 사면 되는 레시피
