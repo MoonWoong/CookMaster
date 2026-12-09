@@ -24,6 +24,7 @@ import {
   UrgentRecipe,
 } from '../types/fridge';
 import { cleanIngredientName, isPlainRice } from '../utils/quantity';
+import { canonicalIngredientKey } from '../utils/realRecipes';
 import { buildMealKitPairing } from '../utils/mealKitPairing';
 import { MealKitPairCard } from './MealKitPairCard';
 import { RecipeStepsBlock, splitBriefSteps } from './RecipeStepsBlock';
@@ -93,14 +94,18 @@ function normalizeName(value: string): string {
 
 function missingIngredients(recipeIngredients: string[], fridgeNames: string[]): string[] {
   const result: string[] = [];
+  const fridgeKeys = fridgeNames
+    .map((f) => canonicalIngredientKey(f))
+    .filter((key) => key.length > 0);
   recipeIngredients.forEach((raw) => {
     const name = cleanIngredientName(raw);
     if (!name || name.length < 1) return;
     if (STAPLES.some((staple) => name.includes(staple))) return;
     if (RICE_STAPLES.includes(name) || isPlainRice(name)) return;
-    const target = normalizeName(name);
-    const has = fridgeNames.some((f) => f.includes(target) || target.includes(f));
-    if (!has && !result.some((r) => normalizeName(r) === target)) {
+    // 계란↔달걀, 자른미역↔미역, 김치찜↔김치처럼 다르게 적힌 같은 재료를 한 키로 맞춘다.
+    const target = canonicalIngredientKey(name);
+    const has = fridgeKeys.some((key) => key === target || key.includes(target) || target.includes(key));
+    if (!has && !result.some((r) => normalizeName(r) === normalizeName(name))) {
       result.push(name);
     }
   });

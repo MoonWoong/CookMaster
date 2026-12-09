@@ -193,6 +193,7 @@ const KIT_KINDS: KitKindDef[] = [
   {
     kind: '돈까스',
     pattern: /돈까스|돈가스|치킨까스|탕수육|너겟|치킨텐더|감자튀김/,
+    exclude: /소스|가루|양념|시즈닝/,
     minutes: 9,
     heatSteps: (kit) => [
       `${josa(kit, '을를')} 에어프라이어 190도에서 8분 굽고, 뒤집어 2~3분 더 굽습니다.`,
