@@ -88,12 +88,31 @@ export default function App() {
   const [generating, setGenerating] = useState(false);
   /** 사용자가 입력해 지금 화면에 띄워 둔 '먹고 싶은 음식' */
   const [desiredDish, setDesiredDish] = useState('');
+  /**
+   * 세션 난수 — 새로고침·새 세션마다 새 값으로 시작해 '처음 추천'도 매번 다른 메뉴가 나온다.
+   * 서버 폴백은 (variation, seed) 조합으로 레시피를 고르므로 두 값 모두 흩뜨려 준다.
+   */
+  const sessionSeedRef = React.useRef(Math.floor(Math.random() * 1_000_000));
   /** 추천을 돌릴 때마다 1씩 늘려 밀키트·곁들임 조합을 돌려 보여 준다 */
-  const pairingTurnRef = React.useRef(0);
+  const pairingTurnRef = React.useRef(Math.floor(Math.random() * 97));
   /** '다시 추천'을 누를 때마다 1씩 올라가며, 서버·로컬 폴백의 레시피 후보를 돌린다 */
-  const variationRef = React.useRef(0);
-  /** 방금 전에 보여 준 레시피 제목 — 같은 조합이 또 나오지 않게 서버에 넘긴다 */
-  const seenTitlesRef = React.useRef<string[]>([]);
+  const variationRef = React.useRef(
+    (() => {
+      const stored = Number(window.localStorage.getItem('cookmaster.recommendTurn') || '0');
+      const carried = Number.isFinite(stored) ? Math.abs(Math.trunc(stored)) : 0;
+      return carried + Math.floor(Math.random() * 23);
+    })()
+  );
+  /** 최근에 보여 준 레시피 제목 — 새로고침해도 남아 같은 조합이 또 나오지 않게 서버에 넘긴다 */
+  const seenTitlesRef = React.useRef<string[]>((() => {
+    try {
+      const raw = window.localStorage.getItem('cookmaster.recentRecipeTitles');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === 'string') : [];
+    } catch {
+      return [];
+    }
+  })());
 
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [addPrefill, setAddPrefill] = useState<string>('');
@@ -384,7 +403,15 @@ export default function App() {
       bundle.mealKitPair?.title,
     ].filter((t): t is string => typeof t === 'string' && t.length > 0);
     if (titles.length === 0) return;
-    seenTitlesRef.current = Array.from(new Set([...seenTitlesRef.current, ...titles])).slice(-32);
+    seenTitlesRef.current = Array.from(new Set([...seenTitlesRef.current, ...titles])).slice(-24);
+    try {
+      window.localStorage.setItem(
+        'cookmaster.recentRecipeTitles',
+        JSON.stringify(seenTitlesRef.current)
+      );
+    } catch {
+      /* 저장 공간이 없으면 메모리 기록만 유지한다 */
+    }
   };
 
   /** '먹고 싶은 음식' 입력을 지우면 맞춤 레시피 카드도 함께 내린다 */
@@ -409,6 +436,14 @@ export default function App() {
     const pairingOffset = pairingTurnRef.current;
     const variation = variationRef.current;
     variationRef.current += 1;
+    const seed = Math.abs(
+      sessionSeedRef.current + Math.trunc(Math.random() * 1_000_000)
+    );
+    try {
+      window.localStorage.setItem('cookmaster.recommendTurn', String(variationRef.current));
+    } catch {
+      /* 저장 공간이 없으면 세션 값만 사용한다 */
+    }
     const ingredientText = ingredients
       .map((i) => `${i.name} (${i.quantity || '1개'}, 유통기한: ${i.expiryDate})`)
       .join(', ');
@@ -422,7 +457,8 @@ export default function App() {
           desiredDish: wantedDish || undefined,
           pairingOffset,
           variation,
-          excludeTitles: seenTitlesRef.current.slice(-16),
+          seed,
+          excludeTitles: seenTitlesRef.current.slice(-24),
           currentIngredients: ingredients.map((i) => ({
             name: i.name,
             quantity: i.quantity,
@@ -445,7 +481,14 @@ export default function App() {
       }
     } catch (err) {
       console.warn('AI recipe fallback:', err);
-      const local = buildLocalRecipes(ingredients, wantedDish, pairingOffset, variation);
+      const local = buildLocalRecipes(
+        ingredients,
+        wantedDish,
+        pairingOffset,
+        variation,
+        seed,
+        seenTitlesRef.current
+      );
       setRecipes(local);
       rememberRecipeTitles(local);
       showToast('AI 연결이 원활하지 않아 기본 레시피로 보여드려요');
