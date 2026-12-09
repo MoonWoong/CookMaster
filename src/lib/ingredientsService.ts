@@ -11,6 +11,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { db, auth } from './firebase';
+export { resumeFirestoreNetwork } from './firebase';
 import { handleFirestoreError, OperationType } from './firebaseErrors';
 import { ParsedIngredient, FavoriteRecipe, ShoppingListItem } from '../types/fridge';
 import { getRecognizableIcon, generateStylizedFoodSvg } from '../utils/ingredientIcons';

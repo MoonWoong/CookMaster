@@ -3,6 +3,15 @@ export interface ShelfLifeRecommendation {
   categoryLabel: string;
 }
 
+export const QUICK_EXPIRY_CHIPS = [
+  { label: '+3일', days: 3 },
+  { label: '+1주', days: 7 },
+  { label: '+2주', days: 14 },
+  { label: '+1달', days: 30 },
+  { label: '+3달', days: 90 },
+  { label: '+6달', days: 180 },
+] as const;
+
 /**
  * 앱의 '오늘'은 항상 한국 시간(Asia/Seoul) 기준이다.
  * 서버(Vercel)가 UTC로 돌아도 00:00~09:00에 하루 밀리지 않도록 시간대를 고정한다.

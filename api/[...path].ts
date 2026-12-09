@@ -89,8 +89,8 @@ const ALIASES: Record<string, string[]> = {
   돼지고기: ['돼지고기', '삼겹살', '목살', '앞다리', '뒷다리', '항정살', '제육', '불고기용'],
   소고기: ['소고기', '쇠고기', '한우', '차돌박이', '등심', '안심', '양지'],
   닭고기: ['닭고기', '닭가슴살', '닭다리', '닭안심', '닭볶음탕', '닭'],
-  양파: ['양파', '적양파'],
-  대파: ['대파', '쪽파', '실파'],
+  양파: ['양파', '적양파', '자색양파'],
+  대파: ['대파', '쪽파', '실파', '파', '건파', '풋파'],
   당근: ['당근'],
   애호박: ['애호박', '호박'],
   감자: ['감자', '알감자'],
@@ -244,8 +244,8 @@ const PROCESSED_SUFFIXES = ['장', '가루', '소스', '액', '기름', '즙', '
 function matchesAlias(stockName: string, alias: string): boolean {
   const stock = norm(stockName);
   const target = norm(alias);
-  if (!target) return false;
-  if (target.length <= 1) return stock === target;
+  if (!stock || !target) return false;
+  if (stock.length <= 1 || target.length <= 1) return stock === target;
   if (stock.includes(target)) {
     // 짧은 재료명이 가공품 이름의 앞부분일 뿐이면(고추→고추장) 보유로 보지 않는다
     if (target.length <= 3 && stock.startsWith(target)) {
@@ -254,7 +254,14 @@ function matchesAlias(stockName: string, alias: string): boolean {
     }
     return true;
   }
-  return target.includes(stock);
+  if (target.includes(stock)) {
+    if (stock.length <= 3 && target.startsWith(stock)) {
+      const rest = target.slice(stock.length);
+      if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 function hasFinalConsonant(word: string): boolean {
@@ -1211,8 +1218,8 @@ const mealKitEngine = (() => {
     방울토마토: ['방울토마토', '대추방울', '토마토'],
     계란: ['계란', '달걀', '메추리알'],
     김치: ['김치', '묵은지', '백김치', '열무김치', '총각김치', '파김치', '깍두기', '김치찜'],
-    대파: ['대파', '쪽파', '실파'],
-    양파: ['양파', '적양파'],
+    대파: ['대파', '쪽파', '실파', '파', '건파', '풋파'],
+    양파: ['양파', '적양파', '자색양파'],
     오이: ['오이', '백오이'],
     양배추: ['양배추', '알배추', '채썬양배추'],
     당근: ['당근'],
@@ -1252,8 +1259,8 @@ const mealKitEngine = (() => {
   function matchesAlias(stockName: string, alias: string): boolean {
     const stock = norm(stockName);
     const target = norm(alias);
-    if (!target) return false;
-    if (target.length <= 1) return stock === target;
+    if (!stock || !target) return false;
+    if (stock.length <= 1 || target.length <= 1) return stock === target;
     if (stock.includes(target)) {
       if (target.length <= 3 && stock.startsWith(target)) {
         const rest = stock.slice(target.length);
@@ -1261,7 +1268,14 @@ const mealKitEngine = (() => {
       }
       return true;
     }
-    return target.includes(stock);
+    if (target.includes(stock)) {
+      if (stock.length <= 3 && target.startsWith(stock)) {
+        const rest = target.slice(stock.length);
+        if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
+      }
+      return true;
+    }
+    return false;
   }
 
   function hasFinalConsonant(word: string): boolean {
@@ -2398,20 +2412,46 @@ interface FridgeItemLike {
  * ================================================================== */
 
 const NUMBER_UNIT_PATTERN =
-  /\d+(\.\d+)?\s*(개|알|구|모|단|봉|봉지|캔|통|팩|마리|포기|쪽|줄|스푼|큰술|작은술|컵|g|kg|ml|L|리터|인분|공기|장|마리)/gi;
+  /(?:\d+(?:\.\d+)?(?:\s*[/~-]\s*\d+(?:\.\d+)?)?|[½⅓¼⅔¾])\s*(개|알|구|모|단|봉|봉지|캔|통|팩|마리|포기|쪽|줄|대|뿌리|스푼|큰술|작은술|컵|g|kg|ml|l|리터|인분|공기|장|조각|톨|줌|꼬집|송이|과|매|병|박스|판)/gi;
+
+const KOREAN_QUANTIFIER_PATTERN =
+  /(?:^|\s)(?:한|두|세|네|반)\s*(?:개|알|구|모|단|봉|봉지|캔|통|팩|마리|포기|쪽|줄|대|뿌리|스푼|큰술|작은술|컵|인분|공기|장|조각|톨|줌|꼬집|송이|과|매|병|박스|판)(?=$|\s|[,·:/])/g;
 
 function stripAmount(raw: string): string {
   return (raw || '')
     .replace(/\(.*?\)/g, ' ')
     .replace(/\[.*?\]/g, ' ')
     .replace(NUMBER_UNIT_PATTERN, ' ')
-    .replace(/(약간|적당량|조금|한\s*꼬집|반\s*(개|단|모|포기|대|컵))/g, ' ')
+    .replace(KOREAN_QUANTIFIER_PATTERN, ' ')
+    .replace(/(약간|적당량|조금|한\s*꼬집)/g, ' ')
+    .replace(/(?:^|\s)(?:\d+(?:\.\d+)?(?:\s*[/~-]\s*\d+(?:\.\d+)?)?|[½⅓¼⅔¾]+)(?=$|\s|[,·:/])/g, ' ')
     .replace(/[·,:/]/g, ' ')
     .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/(?:\s*(?:\d+(?:\.\d+)?|[½⅓¼⅔¾]))+$/, '')
     .trim();
 }
 
 const NAME_PREFIXES = [
+  '비비고',
+  'cj',
+  '동원',
+  '오뚜기',
+  '청정원',
+  '풀무원',
+  '하림',
+  '사조',
+  '곰곰',
+  '노브랜드',
+  '커클랜드',
+  '백설',
+  '해표',
+  '샘표',
+  '대상',
+  '종가집',
+  '국내산',
+  '친환경',
+  '유기농',
   '냉동',
   '국산',
   '제주',
@@ -2429,14 +2469,17 @@ const NAME_PREFIXES = [
   '통',
 ];
 
+const PROCESSED_KEY_SUFFIX = /(액|액젓|주스|가루|분말|시즈닝|잼|청|장|소스|드레싱|식초)$/;
+
 /**
  * 같은 재료인데 다르게 적힌 이름을 한 키로 모은다.
  * (첫 번째 이름이 대표 키. 2글자 이상만 부분 일치에 쓴다.)
  */
 const SYNONYM_GROUPS: string[][] = [
   ['계란', '달걀', '왕란', '대란', '특란', '메추리알'],
-  ['대파', '쪽파', '실파', '파'],
-  ['김치', '배추김치', '포기김치', '김치찜', '묵은지', '열무김치', '깍두기', '총각김치'],
+  ['대파', '쪽파', '실파', '파', '건파', '풋파'],
+  ['김', '구운김', '소금김', '김가루', '조미김', '김자반', '김밥김', '돌김', '도시락김', '파래김'],
+  ['김치', '배추김치', '포기김치', '김치찜', '묵은지', '열무김치', '깍두기', '총각김치', '백김치', '파김치'],
   ['어묵', '오뎅', '사각어묵', '어묵볶음'],
   ['맛살', '게맛살', '크래미', '맛살채'],
   ['스팸', '햄', '런천미트', '통조림햄'],
@@ -2451,10 +2494,15 @@ const SYNONYM_GROUPS: string[][] = [
   ['오트밀', '귀리', '오트밀가루'],
   ['파스타면', '스파게티면', '스파게티', '파스타', '링귀니', '펜네'],
   ['당면', '잡채면', '고구마당면'],
+  ['국수', '소면', '중면', '잔치국수', '칼국수면', '우동면', '우동사리', '메밀면'],
+  ['라면', '라면사리', '신라면', '진라면', '너구리', '짜파게티', '비빔면', '팔도비빔면', '안성탕면', '불닭볶음면', '열라면', '삼양라면', '컵라면', '참깨라면'],
+  ['부침가루', '튀김가루'],
   ['우유', '저지방우유', '흰우유'],
   ['치즈', '모차렐라치즈', '슬라이스치즈', '체다치즈', '피자치즈'],
   ['애호박', '호박', '쥬키니'],
-  ['양파', '적양파', '자색양파'],
+  ['양파', '적양파', '자색양파', '햇양파'],
+  ['고추', '청양고추', '홍고추', '풋고추', '오이고추', '아삭이고추', '꽈리고추', '건고추', '베트남건고추'],
+  ['당근', '미니당근', '흙당근', '세척당근'],
   ['새우', '칵테일새우', '흰다리새우', '대하'],
   ['바지락', '꼬막', '조개', '홍합'],
   ['고등어', '고등어필렛', '고등어살'],
@@ -2464,7 +2512,7 @@ const SYNONYM_GROUPS: string[][] = [
   ['시금치', '시금치나물'],
   ['가지', '가지나물'],
   ['브로콜리', '브로콜리송이'],
-  ['깨', '통깨', '깨소금'],
+  ['참깨', '통깨', '깨소금', '볶음참깨', '볶은참깨', '깨'],
   ['마늘', '다진마늘', '통마늘', '깐마늘'],
   ['간장', '진간장', '국간장', '양조간장', '재래간장'],
 ];
@@ -2478,27 +2526,47 @@ SYNONYM_GROUPS.forEach((group) => {
 function canonicalIngredientKey(raw?: string): string {
   let cleaned = stripAmount(String(raw || '')).replace(/\s+/g, '').toLowerCase();
   if (!cleaned) return '';
-  for (const prefix of NAME_PREFIXES) {
-    if (cleaned.startsWith(prefix) && cleaned.length > prefix.length + 1) {
-      cleaned = cleaned.slice(prefix.length);
+  let stripped = true;
+  while (stripped) {
+    stripped = false;
+    for (const prefix of NAME_PREFIXES) {
+      const minLen = prefix.length <= 1 ? prefix.length + 2 : prefix.length + 1;
+      if (cleaned.startsWith(prefix) && cleaned.length >= minLen) {
+        cleaned = cleaned.slice(prefix.length);
+        stripped = true;
+      }
     }
   }
   const exact = EXACT_SYNONYM.get(cleaned);
   if (exact) return exact;
 
   // 참치액·토마토주스·마늘가루처럼 이름은 비슷해도 다른 재료인 가공품은 합치지 않는다.
-  if (/(액|액젓|주스|가루|분말|시즈닝|잼|청|장|소스|드레싱|식초)$/.test(cleaned)) return cleaned;
+  if (PROCESSED_KEY_SUFFIX.test(cleaned)) return cleaned;
 
-  for (const group of SYNONYM_GROUPS) {
-    for (const alias of group) {
-      if (alias.length < 2) continue;
-      if (cleaned.includes(alias) || alias.includes(cleaned)) {
-        if (cleaned.length < 1) continue;
-        return group[0];
+  if (cleaned.length >= 2) {
+    for (const group of SYNONYM_GROUPS) {
+      for (const alias of group) {
+        if (alias.length < 2) continue;
+        if (cleaned.includes(alias) || alias.includes(cleaned)) {
+          return group[0];
+        }
       }
     }
   }
   return cleaned;
+}
+
+/**
+ * 정규화된 키끼리 같은 재료인지 판정한다(서버·클라이언트 공용).
+ * - 정확히 같거나
+ * - 둘 다 2글자 이상이고 가공품 접미어(액·가루·장·소스 등)로 끝나지 않을 때만 부분 일치를 허용한다.
+ */
+function keysMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length < 2 || b.length < 2) return false;
+  if (PROCESSED_KEY_SUFFIX.test(a) || PROCESSED_KEY_SUFFIX.test(b)) return false;
+  return a.includes(b) || b.includes(a);
 }
 
 /** 기본 양념·상비 재료 — 없어도 부족 재료로 세지 않는다 (클라이언트 STAPLES와 같은 기준) */
@@ -4357,17 +4425,6 @@ function makeRandom(seed: number): () => number {
   };
 }
 
-/** 같은 키이거나 한쪽이 다른 쪽을 포함하면 같은 재료로 본다 (2글자 이상만) */
-/**
- * 정규화된 키끼리 같은 재료인지 본다.
- * - 이름이 정확히 같아야 한다. (부분 일치는 '순두부'를 '두부'로, '참치액'을 '참치'로
- *   잘못 맞추는 원인이었다. 이름 차이는 SYNONYM_GROUPS 에서만 합친다.)
- */
-function keyMatches(a: string, b: string): boolean {
-  if (!a || !b) return false;
-  return a === b;
-}
-
 interface RecipeMatchContext {
   fridge: PreparedFridgeItem[];
   expiringNames: string[];
@@ -4411,7 +4468,7 @@ function evaluateRecipe(recipe: RealRecipe, ctx: RecipeMatchContext): RecipeEval
     const isRice = isPlainRiceName(ing.name);
     const pantry = ing.pantry || isPantryIngredient(ing.name) || isRice;
 
-    const hit = usableFridge.find((item) => keyMatches(item.key, ingredientKey));
+    const hit = usableFridge.find((item) => keysMatch(item.key, ingredientKey));
     if (hit) {
       if (!ownedNames.includes(hit.name)) ownedNames.push(hit.name);
       if (hit.expiring) expiringUsed.add(hit.name);
@@ -4428,7 +4485,7 @@ function evaluateRecipe(recipe: RealRecipe, ctx: RecipeMatchContext): RecipeEval
   const matchedKeys = recipe.keyIngredients.filter((key) => {
     const target = canonicalIngredientKey(key);
     if (isPlainRiceName(key) || isPantryIngredient(key)) return true;
-    return usableFridge.some((item) => keyMatches(item.key, target));
+    return usableFridge.some((item) => keysMatch(item.key, target));
   });
   const keyHit = recipe.keyIngredients.length === 0 ? 1 : matchedKeys.length / recipe.keyIngredients.length;
   const hasKey = matchedKeys.length > 0;
@@ -4499,7 +4556,7 @@ function recommendRealRecipes(
     if (requested.length === 0) return true;
     const keys = ev.recipe.keyIngredients.map((k) => canonicalIngredientKey(k));
     const names = ev.recipe.ingredients.map((i) => canonicalIngredientKey(i.name));
-    return requested.some((req) => keys.some((k) => keyMatches(k, req)) || names.some((n) => keyMatches(n, req)));
+    return requested.some((req) => keys.some((k) => keysMatch(k, req)) || names.some((n) => keysMatch(n, req)));
   });
 
   const recent = (options.excludeTitles || [])

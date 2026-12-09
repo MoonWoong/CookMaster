@@ -3,22 +3,13 @@ import { Check, Loader2, Pencil, Snowflake } from 'lucide-react';
 import { ParsedIngredient } from '../types/fridge';
 import { Sheet } from './Sheet';
 import { calculateDDay } from '../utils/recipeLogic';
-import { addDaysToDate, formatDateLocal } from '../utils/shelfLife';
+import { addDaysToDate, formatDateLocal, QUICK_EXPIRY_CHIPS } from '../utils/shelfLife';
 
 interface ExpiryEditSheetProps {
   item: ParsedIngredient | null;
   onClose: () => void;
   onSave: (item: ParsedIngredient, expiryDate: string) => Promise<void>;
 }
-
-const QUICK_CHIPS = [
-  { label: '+3일', days: 3 },
-  { label: '+1주', days: 7 },
-  { label: '+2주', days: 14 },
-  { label: '+1달', days: 30 },
-  { label: '+3달', days: 90 },
-  { label: '+6달', days: 180 },
-];
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -112,7 +103,7 @@ export const ExpiryEditSheet: React.FC<ExpiryEditSheetProps> = ({ item, onClose,
         <div>
           <label className="cm-label">빠르게 늘리기 (오늘 기준)</label>
           <div className="flex flex-wrap gap-1.5">
-            {QUICK_CHIPS.map((chip) => {
+            {QUICK_EXPIRY_CHIPS.map((chip) => {
               const target = addDaysToDate(chip.days);
               return (
                 <button

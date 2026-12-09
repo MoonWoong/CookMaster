@@ -82,8 +82,8 @@ const ALIASES: Record<string, string[]> = {
   돼지고기: ['돼지고기', '삼겹살', '목살', '앞다리', '뒷다리', '항정살', '제육', '불고기용'],
   소고기: ['소고기', '쇠고기', '한우', '차돌박이', '등심', '안심', '양지'],
   닭고기: ['닭고기', '닭가슴살', '닭다리', '닭안심', '닭볶음탕', '닭'],
-  양파: ['양파', '적양파'],
-  대파: ['대파', '쪽파', '실파'],
+  양파: ['양파', '적양파', '자색양파'],
+  대파: ['대파', '쪽파', '실파', '파', '건파', '풋파'],
   당근: ['당근'],
   애호박: ['애호박', '호박'],
   감자: ['감자', '알감자'],
@@ -237,8 +237,8 @@ const PROCESSED_SUFFIXES = ['장', '가루', '소스', '액', '기름', '즙', '
 function matchesAlias(stockName: string, alias: string): boolean {
   const stock = norm(stockName);
   const target = norm(alias);
-  if (!target) return false;
-  if (target.length <= 1) return stock === target;
+  if (!stock || !target) return false;
+  if (stock.length <= 1 || target.length <= 1) return stock === target;
   if (stock.includes(target)) {
     // 짧은 재료명이 가공품 이름의 앞부분일 뿐이면(고추→고추장) 보유로 보지 않는다
     if (target.length <= 3 && stock.startsWith(target)) {
@@ -247,7 +247,14 @@ function matchesAlias(stockName: string, alias: string): boolean {
     }
     return true;
   }
-  return target.includes(stock);
+  if (target.includes(stock)) {
+    if (stock.length <= 3 && target.startsWith(stock)) {
+      const rest = target.slice(stock.length);
+      if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 function hasFinalConsonant(word: string): boolean {

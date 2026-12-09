@@ -15,7 +15,7 @@ import {
 import { ParsedIngredient } from '../types/fridge';
 import { Sheet } from './Sheet';
 import { calculateDDay } from '../utils/recipeLogic';
-import { addDaysToDate, recommendShelfLife } from '../utils/shelfLife';
+import { addDaysToDate, QUICK_EXPIRY_CHIPS, recommendShelfLife } from '../utils/shelfLife';
 
 interface AddIngredientSheetProps {
   open: boolean;
@@ -331,25 +331,24 @@ export const AddIngredientSheet: React.FC<AddIngredientSheetProps> = ({
 
           <div>
             <div className="flex flex-wrap gap-1.5">
-              {[
-                { label: '+3일', days: 3 },
-                { label: '+1주', days: 7 },
-                { label: '+2주', days: 14 },
-                { label: '+1달', days: 30 },
-              ].map((chip) => (
-                <button
-                  key={chip.label}
-                  type="button"
-                  className="cm-chip"
-                  onClick={() => {
-                    setFrozen(false);
-                    setDateTouched(true);
-                    setExpiry(addDaysToDate(chip.days));
-                  }}
-                >
-                  {chip.label}
-                </button>
-              ))}
+              {QUICK_EXPIRY_CHIPS.map((chip) => {
+                const target = addDaysToDate(chip.days);
+                return (
+                  <button
+                    key={chip.label}
+                    type="button"
+                    className="cm-chip"
+                    data-active={!frozen && expiry === target}
+                    onClick={() => {
+                      setFrozen(false);
+                      setDateTouched(true);
+                      setExpiry(target);
+                    }}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
               <button
                 type="button"
                 className="cm-chip"

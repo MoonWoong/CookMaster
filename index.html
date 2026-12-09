@@ -15,6 +15,81 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        var STORAGE_KEY = 'cookmaster_chunk_reload_at';
+        var THROTTLE_MS = 15000;
+        var CHUNK_ERR_RE =
+          /Importing a module script failed|Failed to fetch dynamically imported module|Loading chunk/i;
+
+        function buildBustUrl() {
+          try {
+            var url = new URL(window.location.href);
+            url.searchParams.set('v', String(Date.now()));
+            return url.toString();
+          } catch (_) {
+            var base = window.location.href.split('#')[0];
+            var sep = base.indexOf('?') === -1 ? '?' : '&';
+            return base + sep + 'v=' + Date.now();
+          }
+        }
+
+        function reloadOnce() {
+          try {
+            var now = Date.now();
+            var last = Number(window.sessionStorage.getItem(STORAGE_KEY) || '0');
+            if (last && now - last < THROTTLE_MS) return;
+            window.sessionStorage.setItem(STORAGE_KEY, String(now));
+          } catch (_) {
+            // sessionStorage 접근이 막힌 환경에서도 새로고침은 시도한다
+          }
+          window.location.replace(buildBustUrl());
+        }
+
+        function getMessage(input) {
+          if (!input) return '';
+          if (typeof input === 'string') return input;
+          if (typeof input.message === 'string') return input.message;
+          try {
+            return String(input);
+          } catch (_) {
+            return '';
+          }
+        }
+
+        window.addEventListener(
+          'error',
+          function (event) {
+            var msg = getMessage(event && (event.error || event.message));
+            if (CHUNK_ERR_RE.test(msg)) reloadOnce();
+          },
+          true
+        );
+
+        window.addEventListener('unhandledrejection', function (event) {
+          var msg = getMessage(event && event.reason);
+          if (CHUNK_ERR_RE.test(msg)) reloadOnce();
+        });
+
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#FAF6EF;font-family:\'Noto Sans KR\',sans-serif;color:#2B2622;text-align:center;">' +
+            '<div style="max-width:320px;width:100%;background:#FFFFFF;border:1px solid #ECE2D4;border-radius:20px;padding:24px 20px;box-shadow:0 4px 16px rgba(43,38,34,0.06);">' +
+            '<p style="margin:0 0 8px;font-size:16px;font-weight:800;">화면을 불러오지 못했어요</p>' +
+            '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#6B6157;">앱이 새로 업데이트되었거나 네트워크가 잠시 불안정할 수 있어요.</p>' +
+            '<button id="cm-fallback-reload" type="button" style="width:100%;height:44px;border:none;border-radius:12px;background:#1F6F5C;color:#FFFFFF;font-size:14px;font-weight:700;cursor:pointer;">다시 불러오기</button>' +
+            '</div></div>';
+          var btn = document.getElementById('cm-fallback-reload');
+          if (btn) {
+            btn.addEventListener('click', function () {
+              window.location.replace(buildBustUrl());
+            });
+          }
+        }, 10000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

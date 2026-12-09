@@ -59,8 +59,8 @@ const ALIASES: Record<string, string[]> = {
   방울토마토: ['방울토마토', '대추방울', '토마토'],
   계란: ['계란', '달걀', '메추리알'],
   김치: ['김치', '묵은지', '백김치', '열무김치', '총각김치', '파김치', '깍두기', '김치찜'],
-  대파: ['대파', '쪽파', '실파'],
-  양파: ['양파', '적양파'],
+  대파: ['대파', '쪽파', '실파', '파', '건파', '풋파'],
+  양파: ['양파', '적양파', '자색양파'],
   오이: ['오이', '백오이'],
   양배추: ['양배추', '알배추', '채썬양배추'],
   당근: ['당근'],
@@ -100,8 +100,8 @@ const SIDE_STAPLES = [
 function matchesAlias(stockName: string, alias: string): boolean {
   const stock = norm(stockName);
   const target = norm(alias);
-  if (!target) return false;
-  if (target.length <= 1) return stock === target;
+  if (!stock || !target) return false;
+  if (stock.length <= 1 || target.length <= 1) return stock === target;
   if (stock.includes(target)) {
     if (target.length <= 3 && stock.startsWith(target)) {
       const rest = stock.slice(target.length);
@@ -109,7 +109,14 @@ function matchesAlias(stockName: string, alias: string): boolean {
     }
     return true;
   }
-  return target.includes(stock);
+  if (target.includes(stock)) {
+    if (stock.length <= 3 && target.startsWith(stock)) {
+      const rest = target.slice(stock.length);
+      if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
+    }
+    return true;
+  }
+  return false;
 }
 
 function hasFinalConsonant(word: string): boolean {

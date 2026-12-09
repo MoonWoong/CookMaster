@@ -43,6 +43,7 @@ import {
 } from './lib/simpleAuth';
 import {
   testFirestoreConnection,
+  resumeFirestoreNetwork,
   getCurrentUserId,
   subscribeToIngredients,
   addIngredientToFirestore,
@@ -80,11 +81,17 @@ type PendingAction =
 
 export default function App() {
   const [tab, setTab] = useState<NavTab>('home');
-  const [currentUser, setCurrentUser] = useState<SimpleUser | null>(null);
-  const [currentUserId, setCurrentUserId] = useState<string>('guest');
+  const initialUser = useMemo(() => getActiveSimpleUser(), []);
+  const [currentUser, setCurrentUser] = useState<SimpleUser | null>(initialUser);
+  const [currentUserId, setCurrentUserId] = useState<string>(
+    () => initialUser?.uid || getCurrentUserId()
+  );
 
   const [ingredients, setIngredients] = useState<ParsedIngredient[]>([]);
   const [ingredientsLoaded, setIngredientsLoaded] = useState(false);
+  const [ingredientsLoadFailed, setIngredientsLoadFailed] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const autoRetryUsedRef = React.useRef(false);
   const [cartItems, setCartItems] = useState<ShoppingListItem[]>([]);
   const [favorites, setFavorites] = useState<FavoriteRecipe[]>([]);
 
@@ -163,34 +170,80 @@ export default function App() {
     testFirestoreConnection();
     const stored = getActiveSimpleUser();
     if (stored) {
-      setCurrentUser(stored);
-      setCurrentUserId(stored.uid);
       hydrateStoredUser(stored).then((fixed) => {
         if (fixed.displayName !== stored.displayName) setCurrentUser(fixed);
       });
-    } else {
-      setCurrentUserId(getCurrentUserId());
     }
+  }, []);
+
+  const handleRetryIngredients = useCallback(async () => {
+    setIngredientsLoadFailed(false);
+    setConnectionIssue(false);
+    try {
+      await resumeFirestoreNetwork();
+    } catch (err) {
+      console.warn('Firestore network resume notice:', err);
+    }
+    setRefreshKey((k) => k + 1);
   }, []);
 
   /* ---------- 실시간 구독 ---------- */
   useEffect(() => {
+    let receivedSnapshot = false;
     setIngredientsLoaded(false);
+    setIngredientsLoadFailed(false);
+
+    const watchdog = window.setTimeout(() => {
+      if (receivedSnapshot) return;
+      setIngredientsLoaded(true);
+      setIngredientsLoadFailed(true);
+    }, 8000);
+
     const unsubscribe = subscribeToIngredients(
       currentUserId,
       (items) => {
+        receivedSnapshot = true;
+        window.clearTimeout(watchdog);
         setIngredients(items);
         setIngredientsLoaded(true);
+        setIngredientsLoadFailed(false);
         setConnectionIssue(false);
+        autoRetryUsedRef.current = false;
       },
       (err) => {
         console.warn('Ingredients subscription notice:', err);
+        receivedSnapshot = true;
+        window.clearTimeout(watchdog);
         setIngredientsLoaded(true);
+        setIngredientsLoadFailed(true);
         setConnectionIssue(true);
       }
     );
-    return () => unsubscribe();
-  }, [currentUserId]);
+    return () => {
+      window.clearTimeout(watchdog);
+      unsubscribe();
+    };
+  }, [currentUserId, refreshKey]);
+
+  /* 실패 상태에서 화면에 돌아오거나 온라인 복귀 시 1회 자동 재시도 */
+  useEffect(() => {
+    if (!ingredientsLoadFailed) return;
+    const retryOnce = () => {
+      if (autoRetryUsedRef.current) return;
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      autoRetryUsedRef.current = true;
+      void handleRetryIngredients();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') retryOnce();
+    };
+    window.addEventListener('online', retryOnce);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', retryOnce);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [ingredientsLoadFailed, handleRetryIngredients]);
 
   useEffect(() => {
     const unsubscribe = subscribeToCartItems(currentUserId, setCartItems, (err) => {
@@ -819,14 +872,33 @@ export default function App() {
       </header>
 
       <main className="mx-auto w-full max-w-[820px] px-4 pb-28 pt-4 sm:pb-10">
-        {connectionIssue && (
+        {ingredientsLoadFailed ? (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#F7D3C8] bg-[#FDEDE7] px-3 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <WifiOff className="h-4 w-4 shrink-0 text-[#B8462A]" />
+              <p className="text-[12.5px] font-bold leading-snug text-[#8F341D]">
+                냉장고 목록을 불러오지 못했어요
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                autoRetryUsedRef.current = false;
+                void handleRetryIngredients();
+              }}
+              className="shrink-0 rounded-lg bg-[#B8462A] px-2.5 py-1.5 text-[12px] font-extrabold text-white active:scale-95"
+            >
+              다시 시도
+            </button>
+          </div>
+        ) : connectionIssue ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#F4E3BC] bg-[#FDF3DC] px-3 py-2">
             <WifiOff className="h-3.5 w-3.5 shrink-0 text-[#B67A0C]" />
             <p className="text-[12px] font-bold leading-snug text-[#8A5B04]">
               연결이 잠시 끊겼어요. 잠시 후 다시 시도해 주세요.
             </p>
           </div>
-        )}
+        ) : null}
         {alarmBanner && (
           <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-[#F4E3BC] bg-[#FDF3DC] px-3.5 py-3">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B67A0C]" />
