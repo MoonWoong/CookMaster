@@ -17,6 +17,12 @@
  * ------------------------------------------------------------------
  */
 
+import {
+  PROCESSED_KEY_SUFFIX_PATTERN,
+  getIngredientGroup,
+  matchesIngredientAlias,
+} from './ingredientMatch';
+
 export type RecipeDifficulty = '쉬움' | '보통' | '숙련';
 
 export type RecipeCategory =
@@ -123,7 +129,7 @@ const NAME_PREFIXES = [
   '통',
 ];
 
-const PROCESSED_KEY_SUFFIX = /(액|액젓|주스|가루|분말|시즈닝|잼|청|장|소스|드레싱|식초)$/;
+const PROCESSED_KEY_SUFFIX = PROCESSED_KEY_SUFFIX_PATTERN;
 
 /**
  * 같은 재료인데 다르게 적힌 이름을 한 키로 모은다.
@@ -194,14 +200,16 @@ export function canonicalIngredientKey(raw?: string): string {
   const exact = EXACT_SYNONYM.get(cleaned);
   if (exact) return exact;
 
-  // 참치액·토마토주스·마늘가루처럼 이름은 비슷해도 다른 재료인 가공품은 합치지 않는다.
-  if (PROCESSED_KEY_SUFFIX.test(cleaned)) return cleaned;
+  // 참치액·토마토주스·음료·농축·분말·시럽·청·마늘가루처럼 이름은 비슷해도 다른 재료인 가공품·음료는 합치지 않는다.
+  if (PROCESSED_KEY_SUFFIX.test(cleaned) || getIngredientGroup(cleaned) === 'beverage') {
+    return cleaned;
+  }
 
   if (cleaned.length >= 2) {
     for (const group of SYNONYM_GROUPS) {
       for (const alias of group) {
         if (alias.length < 2) continue;
-        if (cleaned.includes(alias) || alias.includes(cleaned)) {
+        if (matchesIngredientAlias(cleaned, alias)) {
           return group[0];
         }
       }
@@ -212,15 +220,14 @@ export function canonicalIngredientKey(raw?: string): string {
 
 /**
  * 정규화된 키끼리 같은 재료인지 판정한다(서버·클라이언트 공용).
- * - 정확히 같거나
- * - 둘 다 2글자 이상이고 가공품 접미어(액·가루·장·소스 등)로 끝나지 않을 때만 부분 일치를 허용한다.
+ * - 공통 가드(가공품 접미어·음료/유제품 차단·식재료군 일치)를 그대로 따른다.
  */
 export function keysMatch(a: string, b: string): boolean {
   if (!a || !b) return false;
   if (a === b) return true;
   if (a.length < 2 || b.length < 2) return false;
   if (PROCESSED_KEY_SUFFIX.test(a) || PROCESSED_KEY_SUFFIX.test(b)) return false;
-  return a.includes(b) || b.includes(a);
+  return matchesIngredientAlias(a, b);
 }
 
 /** 기본 양념·상비 재료 — 없어도 부족 재료로 세지 않는다 (클라이언트 STAPLES와 같은 기준) */

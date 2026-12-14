@@ -3,6 +3,7 @@ import { Check, Minus } from 'lucide-react';
 import { ParsedIngredient } from '../types/fridge';
 import { Sheet } from './Sheet';
 import { changeQuantity } from '../utils/quantity';
+import { isPantrySeasoning } from '../utils/pantrySeasoning';
 
 interface ConsumeConfirmSheetProps {
   open: boolean;
@@ -15,7 +16,8 @@ interface ConsumeConfirmSheetProps {
 
 /**
  * 조리 후 '쓴 재료 확인' 시트.
- * 레시피에 쓰인 냉장고 재료를 기본 체크(ON)로 보여 주고, 확인을 누르면 수량을 -1 차감한다.
+ * 주재료·소모성 식재료는 기본 체크(ON), 기본 양념·조미료는 기본 해제(OFF)로 보여 주고
+ * 확인을 누르면 체크된 재료만 수량을 -1 차감한다.
  */
 export const ConsumeConfirmSheet: React.FC<ConsumeConfirmSheetProps> = ({
   open,
@@ -29,7 +31,7 @@ export const ConsumeConfirmSheet: React.FC<ConsumeConfirmSheetProps> = ({
   useEffect(() => {
     if (!open) return;
     const next: Record<string, boolean> = {};
-    for (const item of items) next[item.id] = true;
+    for (const item of items) next[item.id] = !isPantrySeasoning(item.name);
     setChecked(next);
   }, [open, items]);
 
@@ -46,6 +48,10 @@ export const ConsumeConfirmSheet: React.FC<ConsumeConfirmSheetProps> = ({
       title="쓴 재료 정리할까요?"
       subtitle={`${recipeTitle} · 체크한 재료의 수량을 1씩 줄여요`}
     >
+      <p className="mb-2.5 rounded-xl bg-[#FAF6EF] px-3 py-2 text-[12px] font-semibold text-[#6B6157]">
+        양념은 기본으로 빼 두었어요 · 쓰신 것만 눌러 주세요
+      </p>
+
       <div className="space-y-2">
         {items.length === 0 ? (
           <p className="rounded-2xl bg-[#FAF6EF] px-4 py-5 text-center text-[12.5px] text-[#8B8176]">

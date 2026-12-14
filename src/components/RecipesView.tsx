@@ -26,6 +26,13 @@ import {
 import { cleanIngredientName, isPlainRice } from '../utils/quantity';
 import { canonicalIngredientKey, keysMatch } from '../utils/realRecipes';
 import { buildMealKitPairing } from '../utils/mealKitPairing';
+import {
+  HEALTH_CARE_LABEL,
+  HEALTH_CARE_TAGS,
+  HealthCareTag,
+  evaluateHealthCare,
+  matchesHealthCareFilters,
+} from '../utils/healthCare';
 import { MealKitPairCard } from './MealKitPairCard';
 import { RecipeStepsBlock, splitBriefSteps } from './RecipeStepsBlock';
 import { MissingIngredientsNotice } from './MissingIngredientsNotice';
@@ -41,6 +48,8 @@ export interface RecipesBundle {
 
 interface RecipesViewProps {
   ingredients: ParsedIngredient[];
+  /** 냉장고 재료 목록 최초 로딩 중 */
+  ingredientsLoading?: boolean;
   recipes: RecipesBundle | null;
   loading: boolean;
   /** 계정에 저장된 마지막 추천을 불러오는 중 */
@@ -144,11 +153,41 @@ function missingIngredients(recipeIngredients: string[], fridgeNames: string[]):
 }
 
 /* ------------------------------------------------------------------ */
+/* 혈관 케어 배지                                                       */
+/* ------------------------------------------------------------------ */
+const HealthCareBadges: React.FC<{
+  tags: HealthCareTag[];
+  activeTags: HealthCareTag[];
+  className?: string;
+}> = ({ tags, activeTags, className = '' }) => {
+  if (tags.length === 0) return null;
+  return (
+    <div className={`flex flex-wrap items-center gap-1 ${className}`}>
+      {tags.map((tag) => {
+        const selected = activeTags.includes(tag);
+        return (
+          <span
+            key={tag}
+            className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+              selected ? 'bg-[#1F6F5C] text-white' : 'bg-[#E8F2ED] text-[#1F6F5C]'
+            }`}
+          >
+            {HEALTH_CARE_LABEL[tag]}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------ */
 /* 먹고 싶은 음식 맞춤 레시피 카드                                        */
 /* ------------------------------------------------------------------ */
 interface DesiredDishCardProps {
   dish: DishRecipe;
   isFavorite: boolean;
+  healthTags?: HealthCareTag[];
+  activeHealthTags?: HealthCareTag[];
   onAddToCart: (items: string[], reason: string) => void;
   onStartCooking: (recipe: { title: string; steps: string[]; ingredients: string[] }) => void;
   onToggleFavorite: (recipe: Omit<FavoriteRecipe, 'id' | 'userId' | 'createdAt'>) => void;
@@ -158,6 +197,8 @@ interface DesiredDishCardProps {
 const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
   dish,
   isFavorite,
+  healthTags = [],
+  activeHealthTags = [],
   onAddToCart,
   onStartCooking,
   onToggleFavorite,
@@ -187,6 +228,7 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
       </div>
 
       <div className="px-4 pb-4 pt-3">
+        <HealthCareBadges tags={healthTags} activeTags={activeHealthTags} className="mb-1.5" />
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-[17px] font-black leading-snug text-[#2B2622]">{dish.title}</h2>
@@ -315,6 +357,7 @@ const DesiredDishCard: React.FC<DesiredDishCardProps> = ({
 
 export const RecipesView: React.FC<RecipesViewProps> = ({
   ingredients,
+  ingredientsLoading = false,
   recipes,
   loading,
   restoring,
@@ -333,6 +376,13 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
   const [detail, setDetail] = useState<FavoriteRecipe | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FavoriteRecipe | null>(null);
   const [dishInput, setDishInput] = useState('');
+  const [selectedHealthTags, setSelectedHealthTags] = useState<HealthCareTag[]>([]);
+
+  const toggleHealthTag = (tag: HealthCareTag) => {
+    setSelectedHealthTags((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+    );
+  };
 
   useEffect(() => {
     if (activeDish) setDishInput(activeDish);
@@ -392,6 +442,109 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
     if (ingredients.length === 0) return null;
     return buildMealKitPairing(ingredients, 0);
   }, [pairOverride, recipes, ingredients]);
+
+  // 혈관 케어 태그 평가 (긴급·대체·확장·맞춤·밀키트 카드 전체)
+  const dishHealth = useMemo(
+    () =>
+      dishRecipe
+        ? evaluateHealthCare({
+            title: dishRecipe.title,
+            ingredients: [
+              ...(dishRecipe.ingredients || []),
+              ...(dishRecipe.usedFromFridge || []),
+            ],
+          })
+        : null,
+    [dishRecipe]
+  );
+
+  const urgentHealth = useMemo(
+    () =>
+      urgent
+        ? evaluateHealthCare({
+            title: urgent.title,
+            ingredients: urgent.ingredients || [],
+          })
+        : null,
+    [urgent]
+  );
+
+  const altHealth = useMemo(
+    () =>
+      alternative
+        ? evaluateHealthCare({
+            title: alternative.title,
+            ingredients: alternative.ingredients || [],
+          })
+        : null,
+    [alternative]
+  );
+
+  const mealKitHealth = useMemo(
+    () =>
+      mealKitPair
+        ? evaluateHealthCare({
+            title: mealKitPair.title,
+            ingredients: [
+              ...(mealKitPair.ingredients || []),
+              ...(mealKitPair.usedFromFridge || []),
+            ],
+            category: mealKitPair.kitKind,
+          })
+        : null,
+    [mealKitPair]
+  );
+
+  const evaluatedExpansions = useMemo(
+    () =>
+      expansions.map((exp) => ({
+        exp,
+        health: evaluateHealthCare({
+          title: exp.title,
+          ingredients: [...exp.currentIngredientsUsed, ...exp.missingIngredientsToBuy],
+        }),
+      })),
+    [expansions]
+  );
+
+  const hasHealthFilter = selectedHealthTags.length > 0;
+  const showDishCard =
+    Boolean(dishRecipe && activeDish) &&
+    (!hasHealthFilter ||
+      matchesHealthCareFilters(dishHealth?.tags || [], selectedHealthTags));
+  const showUrgentCard =
+    Boolean(urgent) &&
+    (!hasHealthFilter ||
+      matchesHealthCareFilters(urgentHealth?.tags || [], selectedHealthTags));
+  const showAltCard =
+    Boolean(alternative) &&
+    (!hasHealthFilter ||
+      matchesHealthCareFilters(altHealth?.tags || [], selectedHealthTags));
+  const showMealKitCard =
+    Boolean(mealKitPair) &&
+    (!hasHealthFilter ||
+      matchesHealthCareFilters(mealKitHealth?.tags || [], selectedHealthTags));
+
+  const visibleExpansions = useMemo(() => {
+    const filtered = hasHealthFilter
+      ? evaluatedExpansions.filter(({ health }) =>
+          matchesHealthCareFilters(health.tags, selectedHealthTags)
+        )
+      : evaluatedExpansions;
+    if (!hasHealthFilter) return filtered;
+    return [...filtered].sort((a, b) => b.health.tags.length - a.health.tags.length);
+  }, [evaluatedExpansions, hasHealthFilter, selectedHealthTags]);
+
+  const totalHealthMatchedCards =
+    (showDishCard ? 1 : 0) +
+    (showUrgentCard ? 1 : 0) +
+    (showAltCard ? 1 : 0) +
+    (showMealKitCard ? 1 : 0) +
+    visibleExpansions.length;
+
+  const hasAnyEvaluatedCard = Boolean(
+    (activeDish && dishRecipe) || urgent || alternative || mealKitPair || expansions.length > 0
+  );
 
   return (
     <div className="space-y-4">
@@ -470,48 +623,85 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         </div>
       </section>
 
-      <section className="flex items-center justify-between px-0.5">
-        <div>
-          <h1 className="text-[17px] font-black text-[#2B2622]">오늘 뭐 먹지?</h1>
-          <p className="mt-0.5 text-[12px] text-[#8B8176]">
-            냉장고 {ingredients.length}개 재료로 만드는 맞춤 레시피
-          </p>
-          {recipes && savedAt && formatSavedAt(savedAt) && (
-            <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#E8F2ED] px-2 py-[3px] text-[11.5px] font-bold text-[#1F6F5C]">
-              <Clock className="h-3 w-3" />
-              {formatSavedAt(savedAt)} 추천
-              {savedIngredientCount ? ` · 재료 ${savedIngredientCount}개` : ''}
-              <span className="text-[#7FA898]">· 저장됨</span>
+      <section className="space-y-2.5 px-0.5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-[17px] font-black text-[#2B2622]">오늘 뭐 먹지?</h1>
+            <p className="mt-0.5 text-[12px] text-[#8B8176]">
+              냉장고{' '}
+              <span className={ingredientsLoading ? 'animate-pulse font-bold' : ''}>
+                {ingredientsLoading ? '—' : ingredients.length}
+              </span>
+              개 재료로 만드는 맞춤 레시피
             </p>
-          )}
+            {recipes && savedAt && formatSavedAt(savedAt) && (
+              <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#E8F2ED] px-2 py-[3px] text-[11.5px] font-bold text-[#1F6F5C]">
+                <Clock className="h-3 w-3" />
+                {formatSavedAt(savedAt)} 추천
+                {savedIngredientCount ? ` · 재료 ${savedIngredientCount}개` : ''}
+                <span className="text-[#7FA898]">· 저장됨</span>
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => onGenerate(activeDish || undefined)}
+            disabled={ingredientsLoading || ingredients.length === 0 || loading}
+            className="cm-btn cm-primary h-9 px-3 text-[12px]"
+            aria-label={recipes ? '다시 추천' : '레시피 추천'}
+            hidden={!recipes}
+          >
+            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+            {recipes ? '다시 추천' : '레시피 추천'}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => onGenerate(activeDish || undefined)}
-          disabled={ingredients.length === 0 || loading}
-          className="cm-btn cm-primary h-9 px-3 text-[12px]"
-          aria-label={recipes ? '다시 추천' : '레시피 추천'}
-          hidden={!recipes}
+
+        {/* 혈관 케어 추천 필터 */}
+        <div
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          aria-label="혈관 케어 필터"
         >
-          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-          {recipes ? '다시 추천' : '레시피 추천'}
-        </button>
+          <span className="shrink-0 text-[11.5px] font-extrabold text-[#1F6F5C]">혈관 케어</span>
+          <button
+            type="button"
+            className="cm-chip shrink-0"
+            data-active={selectedHealthTags.length === 0}
+            onClick={() => setSelectedHealthTags([])}
+          >
+            전체
+          </button>
+          {HEALTH_CARE_TAGS.map((tag) => (
+            <button
+              key={tag.key}
+              type="button"
+              className="cm-chip shrink-0"
+              data-active={selectedHealthTags.includes(tag.key)}
+              onClick={() => toggleHealthTag(tag.key)}
+            >
+              {tag.label}
+            </button>
+          ))}
+        </div>
       </section>
 
       {/* 먹고 싶은 음식 맞춤 결과 */}
       {!loading && activeDish &&
         (dishRecipe ? (
-          <DesiredDishCard
-            dish={dishRecipe}
-            isFavorite={favoriteTitles.has(dishRecipe.title)}
-            onAddToCart={onAddToCart}
-            onStartCooking={onStartCooking}
-            onToggleFavorite={onToggleFavorite}
-            onClear={() => {
-              setDishInput('');
-              if (onClearDish) onClearDish();
-            }}
-          />
+          showDishCard ? (
+            <DesiredDishCard
+              dish={dishRecipe}
+              isFavorite={favoriteTitles.has(dishRecipe.title)}
+              healthTags={dishHealth?.tags || []}
+              activeHealthTags={selectedHealthTags}
+              onAddToCart={onAddToCart}
+              onStartCooking={onStartCooking}
+              onToggleFavorite={onToggleFavorite}
+              onClear={() => {
+                setDishInput('');
+                if (onClearDish) onClearDish();
+              }}
+            />
+          ) : null
         ) : (
           <div className="cm-card px-4 py-4 text-center">
             <p className="text-[12.5px] font-extrabold text-[#2B2622]">
@@ -530,7 +720,13 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           </div>
         ))}
 
-      {ingredients.length === 0 ? (
+      {ingredientsLoading && !recipes ? (
+        <div className="space-y-3">
+          {[0, 1].map((i) => (
+            <div key={i} className="cm-card h-[168px] animate-pulse bg-white/70" />
+          ))}
+        </div>
+      ) : !ingredientsLoading && ingredients.length === 0 ? (
         <div className="cm-card px-5 py-9 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#FAF6EF] text-[26px]">
             🍳
@@ -589,8 +785,23 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
         </div>
       ) : (
         <>
+          {hasHealthFilter && hasAnyEvaluatedCard && totalHealthMatchedCards === 0 && (
+            <div className="cm-card px-5 py-7 text-center">
+              <p className="text-[13px] font-extrabold leading-relaxed text-[#2B2622]">
+                이 조건에 맞는 추천이 없어요 · 조건을 줄이거나 다시 추천해 보세요
+              </p>
+              <button
+                type="button"
+                onClick={() => setSelectedHealthTags([])}
+                className="cm-btn cm-primary mt-3 h-9 px-4 text-[12px]"
+              >
+                전체 보기
+              </button>
+            </div>
+          )}
+
           {/* 1. 임박 재료 구출 레시피 */}
-          {urgent && (
+          {urgent && showUrgentCard && (
             <article className="cm-card overflow-hidden border-[#E9C9BC]">
               <div className={`px-4 py-2 ${urgentExpiring ? 'bg-[#FDEDE7]' : 'bg-[#F6EEE3]'}`}>
                 <span
@@ -603,6 +814,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                 </span>
               </div>
               <div className="px-4 pb-4 pt-3">
+                <HealthCareBadges
+                  tags={urgentHealth?.tags || []}
+                  activeTags={selectedHealthTags}
+                  className="mb-1.5"
+                />
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="text-[16px] font-black leading-snug text-[#2B2622]">{urgent.title}</h2>
                   <button
@@ -692,8 +908,13 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           )}
 
           {/* 2. 남은 재료 레시피 */}
-          {alternative && (
+          {alternative && showAltCard && (
             <article className="cm-card px-4 py-4">
+              <HealthCareBadges
+                tags={altHealth?.tags || []}
+                activeTags={selectedHealthTags}
+                className="mb-1.5"
+              />
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="text-[12px] font-extrabold tracking-wide text-[#1F6F5C]">
@@ -774,10 +995,12 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           )}
 
           {/* 3. 밀키트·완제품 + 곁들임 사이드 한상 */}
-          {mealKitPair && (
+          {mealKitPair && showMealKitCard && (
             <MealKitPairCard
               pair={mealKitPair}
               isFavorite={favoriteTitles.has(mealKitPair.title)}
+              healthTags={mealKitHealth?.tags || []}
+              activeHealthTags={selectedHealthTags}
               onToggleFavorite={onToggleFavorite}
               onAddToCart={onAddToCart}
               onStartCooking={onStartCooking}
@@ -790,12 +1013,12 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
           )}
 
           {/* 4. 확장 레시피 */}
-          {expansions.length > 0 && (
+          {visibleExpansions.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="px-0.5 text-[13px] font-extrabold text-[#2B2622]">
                 재료 몇 개만 더 사면
               </h2>
-              {expansions.map((exp) => {
+              {visibleExpansions.map(({ exp, health }) => {
                 const missing = missingIngredients(
                   [...exp.currentIngredientsUsed, ...exp.missingIngredientsToBuy],
                   fridgeNames
@@ -803,6 +1026,11 @@ export const RecipesView: React.FC<RecipesViewProps> = ({
                 const buyList = exp.missingIngredientsToBuy.length > 0 ? exp.missingIngredientsToBuy : missing;
                 return (
                   <article key={exp.title} className="cm-card px-4 py-3.5">
+                    <HealthCareBadges
+                      tags={health.tags}
+                      activeTags={selectedHealthTags}
+                      className="mb-1.5"
+                    />
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <span className="text-[12px] font-extrabold tracking-wide text-[#B67A0C]">

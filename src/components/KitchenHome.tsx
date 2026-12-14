@@ -193,19 +193,21 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
   const expiredCount = expired.length;
   const warningCount = warning.length;
 
-  const headline =
-    ingredients.length === 0
-      ? '냉장고를 먼저 채워볼까요?'
-      : expiredCount > 0
-      ? `기한 지난 재료 ${expiredCount}개, 오늘 정리해요`
-      : warningCount > 0
-      ? `임박 재료 ${warningCount}개로 한 끼 어때요?`
-      : '오늘 냉장고는 아주 든든해요';
+  const headline = loading
+    ? '냉장고를 불러오고 있어요'
+    : ingredients.length === 0
+    ? '냉장고를 먼저 채워볼까요?'
+    : expiredCount > 0
+    ? `기한 지난 재료 ${expiredCount}개, 오늘 정리해요`
+    : warningCount > 0
+    ? `임박 재료 ${warningCount}개로 한 끼 어때요?`
+    : '오늘 냉장고는 아주 든든해요';
 
-  const subline =
-    ingredients.length === 0
-      ? '사진 한 장이나 짧은 메모면 AI가 알아서 정리해 드려요.'
-      : '임박한 재료부터 쓰는 레시피를 AI가 골라드려요.';
+  const subline = loading
+    ? '저장된 재료와 소비기한을 확인하고 있어요.'
+    : ingredients.length === 0
+    ? '사진 한 장이나 짧은 메모면 AI가 알아서 정리해 드려요.'
+    : '임박한 재료부터 쓰는 레시피를 AI가 골라드려요.';
 
   /** 필터나 검색이 걸리면 접힘을 풀고 전부 보여 준다 */
   const forceExpanded = status !== 'any' || search.trim().length > 0;
@@ -336,35 +338,49 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
           <button
             type="button"
             onClick={() => setStatus(status === 'warning' ? 'any' : 'warning')}
+            disabled={loading}
             className={`rounded-xl px-2.5 py-1.5 text-left transition-all ${
               status === 'warning' ? 'bg-white/25 ring-1 ring-white/40' : 'bg-white/12'
             }`}
             title="임박 재료만 보기"
           >
             <span className="block text-[12px] font-bold text-white/75">임박</span>
-            <span className="block text-[17px] font-black leading-tight">{warningCount}</span>
+            <span
+              className={`block text-[17px] font-black leading-tight ${loading ? 'animate-pulse opacity-70' : ''}`}
+            >
+              {loading ? '—' : warningCount}
+            </span>
           </button>
           <button
             type="button"
             onClick={() => setStatus(status === 'expired' ? 'any' : 'expired')}
+            disabled={loading}
             className={`rounded-xl px-2.5 py-1.5 text-left transition-all ${
               status === 'expired' ? 'bg-white/25 ring-1 ring-white/40' : 'bg-white/12'
             }`}
             title="기한 지난 재료만 보기"
           >
             <span className="block text-[12px] font-bold text-white/75">기한 지남</span>
-            <span className="block text-[17px] font-black leading-tight">{expiredCount}</span>
+            <span
+              className={`block text-[17px] font-black leading-tight ${loading ? 'animate-pulse opacity-70' : ''}`}
+            >
+              {loading ? '—' : expiredCount}
+            </span>
           </button>
           <div className="rounded-xl bg-white/12 px-2.5 py-1.5">
             <p className="text-[12px] font-bold text-white/75">전체</p>
-            <p className="text-[17px] font-black leading-tight">{ingredients.length}</p>
+            <p
+              className={`text-[17px] font-black leading-tight ${loading ? 'animate-pulse opacity-70' : ''}`}
+            >
+              {loading ? '—' : ingredients.length}
+            </p>
           </div>
         </div>
 
         <button
           type="button"
           onClick={onAskRecipes}
-          disabled={ingredients.length === 0 || generatingRecipes}
+          disabled={loading || ingredients.length === 0 || generatingRecipes}
           className="cm-btn mt-3 h-11 w-full bg-white text-[13.5px] font-extrabold text-[#1F6F5C] shadow-sm disabled:bg-white/70"
         >
           <ChefHat className="h-4 w-4" />
@@ -378,7 +394,9 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
           <h2 className="flex items-center gap-1.5 text-[15px] font-extrabold text-[#2B2622]">
             <Refrigerator className="h-4 w-4 text-[#1F6F5C]" />
             내 냉장고
-            <span className="text-[12px] font-bold text-[#B4AA9D]">{ingredients.length}</span>
+            <span className={`text-[12px] font-bold text-[#B4AA9D] ${loading ? 'animate-pulse' : ''}`}>
+              {loading ? '—' : ingredients.length}
+            </span>
           </h2>
           <button
             type="button"
@@ -430,7 +448,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             onClick={() => setCategory('all')}
           >
             전체
-            <span className="text-[12px] font-bold opacity-60">{ingredients.length}</span>
+            <span className="text-[12px] font-bold opacity-60">{loading ? '—' : ingredients.length}</span>
           </button>
           {INGREDIENT_CATEGORIES.map((c) => (
             <button
@@ -442,7 +460,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             >
               <span className="text-[12px] leading-none">{c.icon}</span>
               {c.short}
-              <span className="text-[12px] font-bold opacity-60">{categoryCounts[c.key]}</span>
+              <span className="text-[12px] font-bold opacity-60">{loading ? '—' : categoryCounts[c.key]}</span>
             </button>
           ))}
         </div>

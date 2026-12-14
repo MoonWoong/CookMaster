@@ -5,10 +5,11 @@
  * - 사이드에 필요한 재료는 냉장고 보유 재료와 매칭하고, 없는 것만 부족 재료(장바구니)로 넘긴다.
  * - 추천마다 offset을 돌려 키트·사이드 조합이 매번 같지 않게 섞는다.
  * - 외부 의존성 없는 순수 TS 모듈이라 브라우저(Node)·Vercel 함수·개발 서버에서 공통으로 쓴다.
- * - api/[...path].ts 안에 동일 내용이 인라인되어 있다(서버리스 번들 제약). 고칠 때 함께 고칠 것.
  */
 
 import { isPlainRice } from './quantity';
+import { canSubstituteIngredient, matchesIngredientAlias } from './ingredientMatch';
+import { josa } from './korean';
 
 export interface MealKitItemLike {
   name: string;
@@ -53,8 +54,6 @@ export interface MealKitPairing {
 
 const norm = (value: string) => value.replace(/\s+/g, '').toLowerCase();
 
-const PROCESSED_SUFFIXES = ['장', '가루', '소스', '액', '기름', '즙', '청', '잼', '드레싱'];
-
 const ALIASES: Record<string, string[]> = {
   방울토마토: ['방울토마토', '대추방울', '토마토'],
   계란: ['계란', '달걀', '메추리알'],
@@ -98,41 +97,7 @@ const SIDE_STAPLES = [
 ];
 
 function matchesAlias(stockName: string, alias: string): boolean {
-  const stock = norm(stockName);
-  const target = norm(alias);
-  if (!stock || !target) return false;
-  if (stock.length <= 1 || target.length <= 1) return stock === target;
-  if (stock.includes(target)) {
-    if (target.length <= 3 && stock.startsWith(target)) {
-      const rest = stock.slice(target.length);
-      if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
-    }
-    return true;
-  }
-  if (target.includes(stock)) {
-    if (stock.length <= 3 && target.startsWith(stock)) {
-      const rest = target.slice(stock.length);
-      if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
-    }
-    return true;
-  }
-  return false;
-}
-
-function hasFinalConsonant(word: string): boolean {
-  const ch = word.trim().slice(-1);
-  const code = ch.charCodeAt(0);
-  if (Number.isNaN(code) || code < 0xac00 || code > 0xd7a3) return false;
-  return (code - 0xac00) % 28 !== 0;
-}
-
-function josa(word: string, kind: '은는' | '을를' | '이가' | '으로로'): string {
-  const w = word.trim();
-  const final = hasFinalConsonant(w);
-  if (kind === '은는') return `${w}${final ? '은' : '는'}`;
-  if (kind === '을를') return `${w}${final ? '을' : '를'}`;
-  if (kind === '이가') return `${w}${final ? '이' : '가'}`;
-  return `${w}${final ? '으로' : '로'}`;
+  return matchesIngredientAlias(stockName, alias);
 }
 
 /* ------------------------------------------------------------------ */
@@ -630,7 +595,12 @@ export function buildMealKitPairing(
       if (item.name === kit.name) continue;
       // 밀키트·완제품 이름에 들어 있는 '토마토' 같은 단어는 사이드 재료로 쓰지 않는다
       if (detectKitKind(item.name)) continue;
-      if (aliases.some((alias) => matchesAlias(item.name, alias))) return item;
+      if (
+        aliases.some((alias) => matchesAlias(item.name, alias)) &&
+        canSubstituteIngredient(token, item.name, aliases)
+      ) {
+        return item;
+      }
     }
     return null;
   };
@@ -660,14 +630,17 @@ export function buildMealKitPairing(
 
   const kitSteps = kindDef.heatSteps(kit.name);
   const sideSteps = built.steps.map((step, idx) =>
-    idx === 0 ? `(밀키트 데우는 동안) ${step}` : step
+    idx === 0 ? `(사이드 준비) ${step}` : step
   );
 
-  const totalMinutes = Math.max(kit.minutes, sideMinutes + 1);
+  const totalMinutes = kit.minutes + sideMinutes;
   const totalCore = 1 + side.tokens.filter((t) => !t.optional).length;
   const matchRate = Math.round((totalCore - built.missing.length) / Math.max(1, totalCore) * 100);
 
-  const introParts: string[] = [`${kit.label} ${josa(kit.name, '은는')} 데우기만`, `${side.name} ${sideMinutes}분`];
+  const introParts: string[] = [
+    `${kit.label} ${josa(kit.name, '은는')} 데우기 ${kit.minutes}분`,
+    `${side.name} ${sideMinutes}분`,
+  ];
   if (built.used.length > 0) introParts.push(`냉장고 재료 ${built.used.length}가지 활용`);
   introParts.push(built.missing.length > 0 ? `${built.missing.length}가지 더 사면 완성` : '추가 구매 없이 완성');
 
@@ -709,8 +682,8 @@ export function buildMealKitPairing(
     difficulty: '쉬움',
     chefTip:
       built.missing.length > 0
-        ? `${josa(kit.name, '은는')} 데우는 동안 ${josa(side.name, '을를')} 만들면 ${totalMinutes}분 안에 한상이 차려져요.`
-        : `둘 다 ${totalMinutes}분이면 끝나요. ${side.tip}`,
+        ? `${josa(kit.name, '은는')} 데우기(${kit.minutes}분)와 ${side.name}(${sideMinutes}분)을 더해 총 ${totalMinutes}분이면 한상이 차려져요.`
+        : `데우기 ${kit.minutes}분과 사이드 ${sideMinutes}분을 더해 총 ${totalMinutes}분이면 끝나요. ${side.tip}`,
     matchRate,
     usedExpiringIngredients: [...built.usedExpiring, ...(kit.status === 'warning' || kit.status === 'expired' ? [kit.name] : [])].slice(0, 4),
     optionCount: pool.length,

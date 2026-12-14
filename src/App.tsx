@@ -952,6 +952,7 @@ export default function App() {
         {tab === 'recipes' && (
           <RecipesView
             ingredients={ingredients}
+            ingredientsLoading={!ingredientsLoaded}
             recipes={recipes}
             loading={generating}
             restoring={restoringRecommendation}

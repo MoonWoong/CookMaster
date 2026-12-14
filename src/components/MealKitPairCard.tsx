@@ -10,12 +10,15 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { FavoriteRecipe, MealKitPairing } from '../types/fridge';
+import { HEALTH_CARE_LABEL, HealthCareTag } from '../utils/healthCare';
 import { RecipeStepsBlock } from './RecipeStepsBlock';
 import { MissingIngredientsNotice } from './MissingIngredientsNotice';
 
 interface MealKitPairCardProps {
   pair: MealKitPairing;
   isFavorite: boolean;
+  healthTags?: HealthCareTag[];
+  activeHealthTags?: HealthCareTag[];
   onToggleFavorite: (recipe: Omit<FavoriteRecipe, 'id' | 'userId' | 'createdAt'>) => void;
   onAddToCart: (items: string[], reason: string) => void;
   onStartCooking: (recipe: { title: string; steps: string[]; ingredients: string[] }) => void;
@@ -29,6 +32,8 @@ interface MealKitPairCardProps {
 export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
   pair,
   isFavorite,
+  healthTags = [],
+  activeHealthTags = [],
   onToggleFavorite,
   onAddToCart,
   onStartCooking,
@@ -78,6 +83,25 @@ export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
       </div>
 
       <div className="px-4 pb-4 pt-3">
+        {healthTags.length > 0 && (
+          <div className="mb-1.5 flex flex-wrap items-center gap-1">
+            {healthTags.map((tag) => {
+              const selected = activeHealthTags.includes(tag);
+              return (
+                <span
+                  key={tag}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold ${
+                    selected
+                      ? 'bg-[#1F6F5C] text-white'
+                      : 'bg-[#E8F2ED] text-[#1F6F5C]'
+                  }`}
+                >
+                  {HEALTH_CARE_LABEL[tag]}
+                </span>
+              );
+            })}
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1">
           <span className="rounded-full bg-[#F1EAE0] px-2 py-0.5 text-[12px] font-extrabold text-[#8B6B33]">
             {pair.kitLabel}
@@ -95,7 +119,7 @@ export const MealKitPairCard: React.FC<MealKitPairCardProps> = ({
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-semibold text-[#8B8176]">
           <span className="inline-flex items-center gap-1">
             <Clock className="h-3.5 w-3.5" />
-            {pair.estimatedTimeMinutes || 12}분
+            {(pair.kitTimeMinutes || 8) + (pair.sideTimeMinutes || 5)}분
             <span className="font-bold text-[#B4AA9D]">
               (데우기 {pair.kitTimeMinutes || 8} + 사이드 {pair.sideTimeMinutes || 5})
             </span>

@@ -7,6 +7,8 @@
  */
 
 import { isPlainRice } from './quantity';
+import { canSubstituteIngredient, matchesIngredientAlias } from './ingredientMatch';
+import { polishKorean } from './korean';
 
 export interface FridgeItemLike {
   name: string;
@@ -89,7 +91,7 @@ const ALIASES: Record<string, string[]> = {
   감자: ['감자', '알감자'],
   양배추: ['양배추', '알배추'],
   버섯: ['버섯', '느타리', '팽이', '표고', '새송이', '양송이'],
-  마늘: ['마늘', '다진마늘', '통마늘', '마늘가루'],
+  마늘: ['마늘', '다진마늘', '통마늘'],
   고추: ['고추', '청양고추', '오이고추'],
   케첩: ['케첩', '캐첩'],
   마요네즈: ['마요네즈', '마요'],
@@ -104,7 +106,7 @@ const ALIASES: Record<string, string[]> = {
   시금치: ['시금치'],
   카레가루: ['카레', '카레가루'],
   짜장: ['짜장', '춘장', '짜장가루'],
-  토마토: ['토마토', '방울토마토', '홀토마토', '토마토소스', '토마토페이스트'],
+  토마토: ['토마토', '방울토마토', '홀토마토'],
   우유: ['우유', '두유', '저지방우유'],
   생크림: ['생크림', '휘핑크림'],
   치즈: ['치즈', '모짜렐라', '체다', '슬라이스치즈'],
@@ -126,7 +128,7 @@ const ALIASES: Record<string, string[]> = {
   페페론치노: ['페페론치노'],
   파슬리: ['파슬리', '바질'],
   방울토마토: ['방울토마토', '토마토'],
-  멸치: ['멸치', '다시마', '육수'],
+  멸치: ['멸치'],
   바질: ['바질', '파슬리'],
   깻잎: ['깻잎'],
   상추: ['상추', '양상추'],
@@ -182,10 +184,10 @@ const SUBSTITUTES: Record<string, string[]> = {
   콩나물: ['숙주나물', '숙주'],
   참치캔: ['참치', '동원참치'],
   카레가루: ['카레소스', '짜장가루'],
-  토마토: ['방울토마토', '토마토소스'],
+  토마토: ['방울토마토', '토마토소스', '토마토페이스트'],
   김: ['김가루', '조미김'],
   밀가루: ['부침가루', '튀김가루', '전분'],
-  멸치: ['다시마', '참치액'],
+  멸치: ['다시마', '참치액', '육수'],
 };
 
 /** 재료별 표시용 기본 분량 */
@@ -231,46 +233,8 @@ const QUANTITY_HINT: Record<string, string> = {
 
 const norm = (value: string) => value.replace(/\s+/g, '').toLowerCase();
 
-// '고추'가 '고추장', '참치'가 '참치액'처럼 가공품에 잘못 붙지 않도록 막는 접미어
-const PROCESSED_SUFFIXES = ['장', '가루', '소스', '액', '기름', '즙', '청', '잼', '드레싱'];
-
 function matchesAlias(stockName: string, alias: string): boolean {
-  const stock = norm(stockName);
-  const target = norm(alias);
-  if (!stock || !target) return false;
-  if (stock.length <= 1 || target.length <= 1) return stock === target;
-  if (stock.includes(target)) {
-    // 짧은 재료명이 가공품 이름의 앞부분일 뿐이면(고추→고추장) 보유로 보지 않는다
-    if (target.length <= 3 && stock.startsWith(target)) {
-      const rest = stock.slice(target.length);
-      if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
-    }
-    return true;
-  }
-  if (target.includes(stock)) {
-    if (stock.length <= 3 && target.startsWith(stock)) {
-      const rest = target.slice(stock.length);
-      if (PROCESSED_SUFFIXES.some((suffix) => rest.startsWith(suffix))) return false;
-    }
-    return true;
-  }
-  return false;
-}
-
-function hasFinalConsonant(word: string): boolean {
-  const ch = word.trim().slice(-1);
-  const code = ch.charCodeAt(0);
-  if (Number.isNaN(code) || code < 0xac00 || code > 0xd7a3) return false;
-  return (code - 0xac00) % 28 !== 0;
-}
-
-/** '밥은(는)' → '밥은', '김치을(를)' → '김치를' 처럼 받침에 맞는 조사를 골라 준다. */
-function polishKorean(text: string): string {
-  return text
-    .replace(/([가-힣]+)[은는]\([는은]\)/g, (_m, w: string) => `${w}${hasFinalConsonant(w) ? '은' : '는'}`)
-    .replace(/([가-힣]+)[을를]\([를을]\)/g, (_m, w: string) => `${w}${hasFinalConsonant(w) ? '을' : '를'}`)
-    .replace(/([가-힣]+)[과와]\([와과]\)/g, (_m, w: string) => `${w}${hasFinalConsonant(w) ? '과' : '와'}`)
-    .replace(/([가-힣]+)\(으\)로/g, (_m, w: string) => `${w}${hasFinalConsonant(w) ? '으로' : '로'}`);
+  return matchesIngredientAlias(stockName, alias);
 }
 
 function isStaple(token: string): boolean {
@@ -874,7 +838,12 @@ export function buildDishRecipe(
     if (token === '물') return null;
     const aliases = ALIASES[token] || [token];
     for (const item of items) {
-      if (aliases.some((alias) => matchesAlias(item.name, alias))) return item;
+      if (
+        aliases.some((alias) => matchesAlias(item.name, alias)) &&
+        canSubstituteIngredient(token, item.name, aliases)
+      ) {
+        return item;
+      }
     }
     return null;
   };
@@ -884,7 +853,10 @@ export function buildDishRecipe(
     for (const candidate of candidates) {
       const aliases = ALIASES[candidate] || [candidate];
       for (const item of items) {
-        if (aliases.some((alias) => matchesAlias(item.name, alias))) {
+        if (
+          aliases.some((alias) => matchesAlias(item.name, alias)) &&
+          canSubstituteIngredient(token, item.name, candidates)
+        ) {
           return { item, candidate };
         }
       }
@@ -1053,43 +1025,68 @@ export function sanitizeDishRecipe(
 
   const hasInFridge = (name: string) => {
     if (!name) return false;
-    const target = norm(name);
-    return items.some((item) => {
-      const stock = norm(item.name);
-      return stock === target || stock.includes(target) || target.includes(stock);
-    });
+    return items.some((item) => matchesIngredientAlias(item.name, name));
   };
 
-  const substitutions = (Array.isArray(recipe.substitutions) ? recipe.substitutions : [])
+  const rawSubstitutions: DishSubstitution[] = (Array.isArray(recipe.substitutions) ? recipe.substitutions : [])
     .map((sub: any) => ({
       required: String(sub?.required || sub?.need || '').trim(),
       use: String(sub?.use || sub?.replacement || '').trim(),
       note: sub?.note ? String(sub.note) : undefined,
     }))
-    .filter((sub: DishSubstitution) => sub.required && sub.use && hasInFridge(sub.use))
-    .slice(0, 6);
+    .filter((sub: DishSubstitution) => Boolean(sub.required && sub.use));
+
+  const rejectedSubs: DishSubstitution[] = [];
+  const substitutions: DishSubstitution[] = [];
+  for (const sub of rawSubstitutions) {
+    const allowed = SUBSTITUTES[sub.required] || [];
+    if (hasInFridge(sub.use) && canSubstituteIngredient(sub.required, sub.use, allowed)) {
+      if (substitutions.length < 6) substitutions.push(sub);
+    } else {
+      rejectedSubs.push(sub);
+    }
+  }
+
+  const rejectedUseNames = new Set(rejectedSubs.map((s) => norm(s.use)));
 
   const usedFromFridge = (Array.isArray(recipe.usedFromFridge) ? recipe.usedFromFridge : [])
     .map((name: any) => String(name).trim())
-    .filter((name: string) => name && hasInFridge(name))
+    .filter((name: string) => name && hasInFridge(name) && !rejectedUseNames.has(norm(name)))
     .filter((name: string, index: number, arr: string[]) => arr.indexOf(name) === index)
     .slice(0, 12);
 
-  const missing = (Array.isArray(recipe.missingIngredientsToBuy)
+  const missingBase = (Array.isArray(recipe.missingIngredientsToBuy)
     ? recipe.missingIngredientsToBuy
     : [])
-    .map((name: any) => String(name).trim())
+    .map((name: any) => String(name).trim());
+  for (const rej of rejectedSubs) {
+    if (rej.required && !hasInFridge(rej.required) && !isStaple(rej.required)) {
+      missingBase.push(rej.required);
+    }
+  }
+  const missing = missingBase
     .filter((name: string) => name && !hasInFridge(name) && !isStaple(name))
     .filter((name: string, index: number, arr: string[]) => arr.indexOf(name) === index)
     .slice(0, 6);
 
+  const scrubRejectedSub = (line: string): string => {
+    let next = line;
+    for (const rej of rejectedSubs) {
+      if (!rej.use || !rej.required) continue;
+      if (next.includes(rej.use)) {
+        next = next.split(rej.use).join(rej.required);
+      }
+    }
+    return next;
+  };
+
   const ingredients = (Array.isArray(recipe.ingredients) ? recipe.ingredients : [])
-    .map((line: any) => String(line).trim())
+    .map((line: any) => scrubRejectedSub(String(line).trim()))
     .filter(Boolean)
     .slice(0, 14);
 
   const steps = (Array.isArray(recipe.steps) ? recipe.steps : [])
-    .map((step: any) => String(step).trim())
+    .map((step: any) => scrubRejectedSub(String(step).trim()))
     .filter(Boolean)
     .slice(0, 12);
 
