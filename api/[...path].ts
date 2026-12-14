@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { formatDateLocal } from '../src/utils/shelfLife';
+import { formatDateLocal } from '../src/utils/shelfLife.js';
 import {
   FallbackIngredient,
   attachDesiredDish,
@@ -10,7 +10,7 @@ import {
   generateSmartChefFallback,
   parseImagePayload,
   sanitizeRecipesAgainstInventory,
-} from '../src/utils/chefFallback';
+} from '../src/utils/chefFallback.js';
 
 /** Vercel Serverless Function: /api/* (health, analyze-fridge, generate-ingredient-image, tts) */
 

@@ -2,11 +2,11 @@
  * server.ts 와 api/[...path].ts 가 함께 사용하는 공용 셰프 엔진·폴백·보정 유틸
  */
 
-import { addDaysToDate, estimateShelfLifeDaysWithDefault } from './shelfLife';
-import { buildDishRecipe, sanitizeDishRecipe } from './dishRecipes';
-import { buildMealKitPairing } from './mealKitPairing';
-import { buildRealRecipeBundle } from './realRecipes';
-import { matchesIngredientAlias } from './ingredientMatch';
+import { addDaysToDate, estimateShelfLifeDaysWithDefault } from './shelfLife.js';
+import { buildDishRecipe, sanitizeDishRecipe } from './dishRecipes.js';
+import { buildMealKitPairing } from './mealKitPairing.js';
+import { buildRealRecipeBundle } from './realRecipes.js';
+import { matchesIngredientAlias } from './ingredientMatch.js';
 
 export interface FallbackIngredient {
   name: string;

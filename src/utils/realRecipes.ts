@@ -21,7 +21,7 @@ import {
   PROCESSED_KEY_SUFFIX_PATTERN,
   getIngredientGroup,
   matchesIngredientAlias,
-} from './ingredientMatch';
+} from './ingredientMatch.js';
 
 export type RecipeDifficulty = '쉬움' | '보통' | '숙련';
 

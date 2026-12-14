@@ -6,9 +6,9 @@
  * - 외부 의존성 없는 순수 TS 모듈이라 브라우저와 Node 어디서든 동작한다.
  */
 
-import { isPlainRice } from './quantity';
-import { canSubstituteIngredient, matchesIngredientAlias } from './ingredientMatch';
-import { polishKorean } from './korean';
+import { isPlainRice } from './quantity.js';
+import { canSubstituteIngredient, matchesIngredientAlias } from './ingredientMatch.js';
+import { polishKorean } from './korean.js';
 
 export interface FridgeItemLike {
   name: string;

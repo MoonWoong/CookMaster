@@ -7,9 +7,9 @@
  * - 외부 의존성 없는 순수 TS 모듈이라 브라우저(Node)·Vercel 함수·개발 서버에서 공통으로 쓴다.
  */
 
-import { isPlainRice } from './quantity';
-import { canSubstituteIngredient, matchesIngredientAlias } from './ingredientMatch';
-import { josa } from './korean';
+import { isPlainRice } from './quantity.js';
+import { canSubstituteIngredient, matchesIngredientAlias } from './ingredientMatch.js';
+import { josa } from './korean.js';
 
 export interface MealKitItemLike {
   name: string;
