@@ -152,6 +152,8 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
     });
   }, [decorated, search, status]);
 
+  const effectiveCategory: CategoryFilter = status !== 'any' ? 'all' : category;
+
   /** 카테고리별 그룹 (전체 보기에서 섹션으로) */
   const groups = useMemo(() => {
     const sortItems = (list: typeof decorated) =>
@@ -167,8 +169,11 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
         return a.freshness.label.localeCompare(b.freshness.label, 'ko', { numeric: true });
       });
 
-    const visible = category === 'all' ? matched : matched.filter((d) => d.categoryKey === category);
-    const keys = category === 'all' ? CATEGORY_ORDER : [category];
+    const visible =
+      effectiveCategory === 'all'
+        ? matched
+        : matched.filter((d) => d.categoryKey === effectiveCategory);
+    const keys = effectiveCategory === 'all' ? CATEGORY_ORDER : [effectiveCategory];
 
     return keys
       .map((key) => ({
@@ -178,7 +183,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
         items: sortItems(visible.filter((d) => d.categoryKey === key)),
       }))
       .filter((g) => g.items.length > 0);
-  }, [matched, category, sortKey]);
+  }, [matched, effectiveCategory, sortKey]);
 
   const visibleCount = useMemo(() => groups.reduce((sum, g) => sum + g.items.length, 0), [groups]);
 
@@ -337,7 +342,10 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
         <div className="mt-3 grid grid-cols-3 gap-2">
           <button
             type="button"
-            onClick={() => setStatus(status === 'warning' ? 'any' : 'warning')}
+            onClick={() => {
+              setStatus((prev) => (prev === 'warning' ? 'any' : 'warning'));
+              setCategory('all');
+            }}
             disabled={loading}
             className={`rounded-xl px-2.5 py-1.5 text-left transition-all ${
               status === 'warning' ? 'bg-white/25 ring-1 ring-white/40' : 'bg-white/12'
@@ -353,7 +361,10 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setStatus(status === 'expired' ? 'any' : 'expired')}
+            onClick={() => {
+              setStatus((prev) => (prev === 'expired' ? 'any' : 'expired'));
+              setCategory('all');
+            }}
             disabled={loading}
             className={`rounded-xl px-2.5 py-1.5 text-left transition-all ${
               status === 'expired' ? 'bg-white/25 ring-1 ring-white/40' : 'bg-white/12'
@@ -444,8 +455,11 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
           <button
             type="button"
             className="cm-chip shrink-0"
-            data-active={category === 'all'}
-            onClick={() => setCategory('all')}
+            data-active={status === 'any' && category === 'all'}
+            onClick={() => {
+              setStatus('any');
+              setCategory('all');
+            }}
           >
             전체
             <span className="text-[12px] font-bold opacity-60">{loading ? '—' : ingredients.length}</span>
@@ -455,8 +469,11 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
               key={c.key}
               type="button"
               className="cm-chip shrink-0"
-              data-active={category === c.key}
-              onClick={() => setCategory(category === c.key ? 'all' : c.key)}
+              data-active={status === 'any' && category === c.key}
+              onClick={() => {
+                setStatus('any');
+                setCategory(status === 'any' && category === c.key ? 'all' : c.key);
+              }}
             >
               <span className="text-[12px] leading-none">{c.icon}</span>
               {c.short}
@@ -465,51 +482,17 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
           ))}
         </div>
 
-        {/* 상태 필터 (임박 · 기한 지남) */}
-        {(warningCount > 0 || expiredCount > 0) && (
+        {/* 기한 지난 재료 정리 */}
+        {status === 'expired' && expiredCount > 0 && (
           <div className="no-scrollbar mt-1 flex gap-1.5 overflow-x-auto pb-0.5">
-            {warningCount > 0 && (
-              <button
-                type="button"
-                className="cm-chip shrink-0 text-[12px]"
-                data-active={status === 'warning'}
-                onClick={() => setStatus(status === 'warning' ? 'any' : 'warning')}
-                title="임박 재료만 보기"
-              >
-                ⏰ 임박 {warningCount}
-              </button>
-            )}
-            {expiredCount > 0 && (
-              <button
-                type="button"
-                className="cm-chip shrink-0 text-[12px]"
-                data-active={status === 'expired'}
-                onClick={() => setStatus(status === 'expired' ? 'any' : 'expired')}
-                title="기한 지난 재료만 보기"
-              >
-                🥲 기한 지남 {expiredCount}
-              </button>
-            )}
-            {status !== 'any' && (
-              <button
-                type="button"
-                className="cm-chip shrink-0 text-[12px]"
-                onClick={() => setStatus('any')}
-                title="상태 필터 해제"
-              >
-                필터 해제 ✕
-              </button>
-            )}
-            {status === 'expired' && expiredCount > 0 && (
-              <button
-                type="button"
-                onClick={onCleanExpired}
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#E2603C] px-3 py-[6px] text-[12px] font-bold text-white"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                기한 지난 {expiredCount}개 정리
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onCleanExpired}
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#E2603C] px-3 py-[6px] text-[12px] font-bold text-white"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              기한 지난 {expiredCount}개 정리
+            </button>
           </div>
         )}
 
@@ -544,7 +527,7 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
             <div className="cm-card px-5 py-8 text-center text-[12.5px] text-[#8B8176]">
               조건에 맞는 재료가 없어요.
             </div>
-          ) : category === 'all' ? (
+          ) : effectiveCategory === 'all' ? (
             <div className="space-y-4">
               {groups.map((g) => {
                 const isOpen = forceExpanded || !!expanded[g.key] || g.items.length <= COLLAPSED_COUNT;
@@ -562,7 +545,10 @@ export const KitchenHome: React.FC<KitchenHomeProps> = ({
                       </h3>
                       <button
                         type="button"
-                        onClick={() => setCategory(g.key)}
+                        onClick={() => {
+                          setStatus('any');
+                          setCategory(g.key);
+                        }}
                         className="flex items-center gap-0.5 rounded-lg px-1.5 py-0.5 text-[12px] font-bold text-[#1F6F5C] hover:bg-[#E8F2ED]"
                       >
                         모아보기
